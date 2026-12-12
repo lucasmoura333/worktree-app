@@ -27,9 +27,24 @@ main
    (`pacman -Q > pacotes-antes.txt`).
 2. Rodar `paru -Syu` e registrar o diff de pacotes.
 3. Kernel mudou? Criar `dev/atualiza-cachy.kernel` com base na pai: checklist de
-   reboot, `dkms`, plano de volta (entrada do kernel antigo no boot).
+   reboot, `dkms` e plano de volta. No CachyOS com `snap-pac`, o pacman tira um
+   snapshot antes e depois do upgrade, então a volta é um rollback pelo snapper;
+   a entrada do kernel antigo no boot é a segunda opção.
 4. Reiniciar e validar (`uname -r`, Wi-Fi, GPU, áudio). Anotar na branch `.kernel`.
 5. Mesclar de baixo para cima: `.kernel` na pai, a pai em `main`.
+
+## Caso real (2026-12-12)
+
+| Item | Valor |
+|---|---|
+| Pacotes atualizados | 246 |
+| Kernel | `linux-cachyos` 7.3.7-2 → 7.3.8-1 (reboot pendente) |
+| `git` | 2.56.1-1.1 → 2.56.1-2 |
+| `mesa` | 26.3.1-5 → 26.3.2-1 |
+| Plano de volta | snapshots do `snap-pac` (antes e depois) |
+
+O kernel mudou, então a subtarefa `.kernel` se justifica. O `git` também mudou:
+o painel depende dele, e isso entra na matriz de portabilidade (#30).
 
 ## Comportamento esperado do painel
 

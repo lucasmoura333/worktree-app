@@ -152,7 +152,9 @@ func removeWorktree(ctx context.Context, cfg *Config, r *RepoConfig, wt Worktree
 	lg.Log(r.Key, "info", "removendo "+relSlash(cfg.Root, wt.Path)+"…")
 	if _, err := git(ctx, main, args...); err != nil {
 		// Lock (mesmo um posto depois do scan): nunca apagar a pasta por fora.
-		if wt.Locked || strings.Contains(err.Error(), "locked working tree") {
+		// O estado vem do --porcelain, que não muda com o idioma do git; se não
+		// der para ler, vale como trancada.
+		if wt.Locked || worktreeLocked(ctx, main, wt.Path) {
 			return err
 		}
 		if isDir(wt.Path) {
@@ -184,6 +186,24 @@ func removeWorktree(ctx context.Context, cfg *Config, r *RepoConfig, wt Worktree
 		deleteLocalBranch(ctx, main, r.Key, wt.Branch, req.ForceBranch, lg)
 	}
 	return nil
+}
+
+// worktreeLocked diz se o git considera a worktree trancada. Se não der para
+// listar, responde true: o fallback que apaga a pasta por fora só roda com
+// certeza de que não há lock. Caminho fora da lista (worktree montada à mão,
+// não registrada) não tem como estar trancado.
+func worktreeLocked(ctx context.Context, main, path string) bool {
+	list, err := listWorktrees(ctx, main)
+	if err != nil {
+		return true
+	}
+	want := filepath.Clean(path)
+	for _, w := range list {
+		if samePath(w.Path, want) {
+			return w.Locked
+		}
+	}
+	return false
 }
 
 // deleteLocalBranch apaga só a branch local; a do remoto nunca é tocada.

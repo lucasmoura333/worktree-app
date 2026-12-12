@@ -38,4 +38,4 @@ scripts/test-arch.sh                       # container Arch, usuário comum
 
 Ambientes registrados: CachyOS com `linux-cachyos` 7.3.8-1 e git 2.56.1 (suíte verde em
 2026-12-12); Arch puro no container `archlinux:latest` com go 1.27.5 e git 2.56.1 (suíte verde em
-2026-12-12); Windows pelo job `test-windows` do CI. O WSL precisa de uma máquina Windows.
+2026-12-12); Windows pelo job `test-windows` do CI. O WSL precisa de uma máquina Windows e está na #44.

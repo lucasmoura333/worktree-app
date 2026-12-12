@@ -34,6 +34,7 @@ conhecido e aceito · **pendente** = ainda sem evidência.
 ```sh
 go vet ./... && go test -count=1 ./...     # na máquina
 scripts/test-arch.sh                       # container Arch, usuário comum
+scripts/test-wsl.sh                        # dentro de um WSL (ext4 e /mnt/c)
 ```
 
 Ambientes registrados: CachyOS com `linux-cachyos` 7.3.8-1 e git 2.56.1 (suíte verde em

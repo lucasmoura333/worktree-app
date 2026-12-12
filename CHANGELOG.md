@@ -9,6 +9,20 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em 
 Ciclo da v0.4.0: respostas a uma revisão externa (segurança, portabilidade,
 arquitetura e uso real), integradas na branch `dev/revisao`.
 
+### Adoção: como o projeto passou a usar o próprio modelo
+
+A revisão apontou que o app era difícil de adotar porque ninguém, nem o autor, o usava
+para o próprio trabalho. Neste ciclo ele passou a ser usado de ponta a ponta: as mudanças
+saíram em **branches empilhadas** (`main → dev/revisao → dev/revisao.<item>`), um PR
+pequeno por item, e a versão sai uma vez só. O primeiro caso real documentado é a
+atualização de kernel no CachyOS, com savepoint e plano de volta por snapshot
+(`examples/vault/worktree-app/docs/arquitetura/branches-empilhadas.md`, #33).
+
+### Documentação e testes
+- Segurança: `SECURITY.md`, testes por vetor e correção do lock em outro idioma (#34).
+- Portabilidade: matriz de plataformas e `scripts/test-arch.sh` (container Arch) (#35).
+- Arquitetura: visão geral e ADRs das decisões principais (#36).
+
 ## [0.3.2] - 2026-11-27
 
 ### Adicionado

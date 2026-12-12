@@ -17,6 +17,7 @@ O que olhar:
 | `docs/savepoints/2026-11-12-auditoria-login.md` | vínculo por `branches:` restrito a um repo |
 | `docs/kanbans/` | frentes que agrupam os cards (`front`) |
 | `docs/arquitetura/fluxo-de-worktrees.md` | leitor com imagem SVG, prévia de PDF, card de CSV e anexo inexistente |
+| `docs/arquitetura/branches-empilhadas.md` | modelo `main → dev/x → dev/x.sub` com o caso "atualizar o CachyOS" |
 | `Diario/` | aparece no grafo com o filtro de diário ligado |
 | `Pessoal/` | fora de `vault.scope`: o painel nunca lê |
 

@@ -91,6 +91,22 @@ O editor usa o `code` do WSL e "Abrir pasta" converte o caminho com
 go test ./...    # usa repositórios git temporários, nunca os reais
 ```
 
+### Diferenças entre sistemas
+
+A matriz completa (o que tem teste, o que é limitação e o que ainda está pendente) fica em
+[docs/portabilidade.md](docs/portabilidade.md). O que muda no dia a dia:
+
+- **Terminal (`>_`)**: liga sozinho só no WSL. No Linux nativo e no Windows fica desligado
+  até você preencher `terminal`.
+- **Abrir no Explorer**: usa `wslpath`, que só existe no WSL; no Linux nativo dá erro.
+- **Subcomando `run`**: só no Linux e no WSL.
+- **Agentes**: a varredura usa `/proc`. No Windows só aparecem agentes com o hook instalado.
+- **Permissões**: `0700`/`0600` nos arquivos de estado valem no Linux e no WSL; no Windows
+  vale a ACL da pasta. Em `/mnt/c` (WSL) os modos não são aplicados.
+- **Maiúsculas**: caminhos diferenciam maiúsculas no Linux e não no Windows.
+- **Sinais**: o app não trata `SIGINT`/`SIGTERM`; ao cair, o sistema solta a trava entre
+  instâncias.
+
 ## O que "Criar" faz, por repo marcado (em paralelo)
 
 1. `git fetch origin --prune` (opcional).

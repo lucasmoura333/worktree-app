@@ -9,12 +9,12 @@ O app cria e remove worktrees, lê status, branches e diffs, e precisa agir como
 Toda operação de git é um `exec` do `git` instalado (`gitx.go`), com `GIT_TERMINAL_PROMPT=0`. Leituras de estado usam saída estável para máquina (`--porcelain`, `-z`). O diff roda com `GIT_OPTIONAL_LOCKS=0` para não criar `index.lock`.
 
 ## Por quê
-- `git worktree` é o recurso central e não existe em bibliotecas Go puras de forma completa.
+- `git worktree` é o recurso central, e o `git` instalado é a implementação de referência dele.
 - O comportamento fica igual ao que o usuário vê no terminal, incluindo `.gitignore`, configuração e `worktree lock`.
 - Menos código para manter e nenhuma dependência (ADR 0001).
 
 ## Alternativas descartadas
-- **go-git**: não cobre `worktree` por completo e divergiria do git real em casos de borda.
+- **go-git**: seria uma dependência (ADR 0001) e reimplementa o git; o risco é divergir do git real em casos de borda (`worktree`, hooks, configuração). Não medimos a cobertura de `worktree` do go-git; verificar antes de reabrir esta decisão.
 - **libgit2 (cgo)**: quebra o binário único e a compilação cruzada.
 
 ## Consequências

@@ -70,6 +70,22 @@ The editor uses WSL's `code`, and "Open folder" converts the path with
 go test ./...    # uses temporary git repositories, never your real ones
 ```
 
+### Differences between systems
+
+The full matrix (what has tests, what is a known limitation, what is still pending) is in
+[docs/portabilidade.md](docs/portabilidade.md) (Portuguese). What changes day to day:
+
+- **Terminal (`>_`)**: enabled by default only on WSL. On native Linux and Windows it stays
+  off until you set `terminal`.
+- **Open in Explorer**: uses `wslpath`, which only exists on WSL; on native Linux it errors.
+- **`run` subcommand**: Linux and WSL only.
+- **Agents**: discovery scans `/proc`. On Windows only agents with the hook installed show up.
+- **Permissions**: `0700`/`0600` on state files apply on Linux and WSL; on Windows the
+  folder ACL applies. Under `/mnt/c` (WSL) the modes are not enforced.
+- **Case**: paths are case-sensitive on Linux and case-insensitive on Windows.
+- **Signals**: the app does not handle `SIGINT`/`SIGTERM`; when it dies, the OS releases the
+  lock between instances.
+
 ## What "Create" does, per selected repo (in parallel)
 
 1. `git fetch origin --prune` (optional).

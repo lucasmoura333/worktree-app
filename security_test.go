@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/tar"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -238,5 +240,76 @@ func TestStateFilesArePrivate(t *testing.T) {
 	}
 	if n < 3 {
 		t.Fatalf("poucos arquivos em StateDir (%d); o teste não verificou nada", n)
+	}
+}
+
+func writeTar(t *testing.T, hs ...*tar.Header) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "untracked.tar")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tar.NewWriter(f)
+	for _, h := range hs {
+		if h.Typeflag == tar.TypeReg {
+			h.Size = 1
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Typeflag == tar.TypeReg {
+			if _, err := tw.Write([]byte("x")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := errors.Join(tw.Close(), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// Restauração: um tar com link (simbólico ou duro) ou caminho de fuga é recusado inteiro,
+// antes de escrever qualquer coisa. Cobre "caminho manipulado ... restaurar" do #29.
+func TestRestoreRejectsLinkAndEscapeEntries(t *testing.T) {
+	cases := map[string]*tar.Header{
+		"symlink":   {Name: "saida", Typeflag: tar.TypeSymlink, Linkname: "/etc", Mode: 0o777},
+		"hardlink":  {Name: "duro", Typeflag: tar.TypeLink, Linkname: "/etc/passwd", Mode: 0o644},
+		"traversal": {Name: "../fora.txt", Typeflag: tar.TypeReg, Mode: 0o644},
+		"absoluto":  {Name: "/tmp/fora.txt", Typeflag: tar.TypeReg, Mode: 0o644},
+		"dotgit":    {Name: "sub/.git/config", Typeflag: tar.TypeReg, Mode: 0o644},
+	}
+	for name, h := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			// Um arquivo inocente antes da entrada ruim: nada pode ter sido escrito.
+			p := writeTar(t, &tar.Header{Name: "ok.txt", Typeflag: tar.TypeReg, Mode: 0o644}, h)
+			if err := validateTar(p, root); err == nil {
+				t.Fatal("validateTar aceitou a entrada")
+			}
+			if exists(filepath.Join(root, "ok.txt")) {
+				t.Fatal("a validação escreveu na worktree")
+			}
+		})
+	}
+}
+
+// Restauração por cima de um link já existente na worktree (symlink no Linux,
+// junction no Windows): o pai é link, então a extração poderia sair da worktree.
+func TestRestoreRefusesLinkedParent(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	link := filepath.Join(root, "saida")
+	if runtime.GOOS == "windows" {
+		run(t, root, "cmd", "/c", "mklink", "/J", link, outside)
+	} else if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	p := writeTar(t, &tar.Header{Name: "saida/pego.txt", Typeflag: tar.TypeReg, Mode: 0o644})
+	if err := validateTar(p, root); err == nil || !strings.Contains(err.Error(), "link") {
+		t.Fatalf("deveria recusar pai que é link: %v", err)
+	}
+	if exists(filepath.Join(outside, "pego.txt")) {
+		t.Fatal("a restauração escreveu fora da worktree")
 	}
 }

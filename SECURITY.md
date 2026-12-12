@@ -28,8 +28,9 @@ modelo protege uma coisa: **só você, pelo painel, comanda o servidor**.
 
 - Outro processo do mesmo usuário (ele já pode rodar `git` direto).
 - Quem tem acesso ao seu usuário ou à máquina.
-- Expor o servidor fora do loopback. A configuração `listen` só aceita `127.0.0.1` e
-  `localhost`; fazer proxy reverso por conta própria desfaz as proteções abaixo.
+- Expor o servidor fora do loopback. A configuração `listen` só aceita endereço de loopback
+  (`127.0.0.1`, `::1` ou `localhost`); fazer proxy reverso por conta própria desfaz as
+  proteções abaixo.
 
 ## Vetores e controles
 
@@ -40,7 +41,7 @@ modelo protege uma coisa: **só você, pelo painel, comanda o servidor**.
 | `Origin` | Não é checado de propósito: o `X-WT` já impede a requisição de outro site, e clientes locais (curl, scripts) não mandam `Origin`. | — |
 | Caminho manipulado | Validadores de caminho, branch e snapshot (com fuzz), `within` para o `root` e para o escopo do Vault, junction tratada na remoção. | `fsutil.go`, `create.go`, `snapshot.go` |
 | Argumentos para comandos externos | Nomes começando com `-` são recusados; caminhos vão depois de `--`; o terminal monta argv, sem shell. | `create.go`, `gitx.go`, `terminal.go` |
-| Remoção acidental | Worktree trancada, com agente vivo, suja ou com commits só locais pede confirmação; remoção forçada faz snapshot antes. | `remove.go`, `snapshot.go` |
+| Remoção acidental | Sem "forçar", qualquer risco (alterações não commitadas, commits só locais, agente vivo) cancela tudo antes de apagar. Com "forçar" o snapshot sai antes, salvo se o usuário o desmarcar. Worktree trancada é recusada mesmo com "forçar", e o lock é lido de `git worktree list --porcelain`, não do texto do erro. O nome da feature precisa passar por `validFeature` e a pasta ficar dentro do `root`. | `remove.go`, `snapshot.go` |
 | Corrida entre operações | Uma operação por vez, inclusive entre instâncias (trava em arquivo). | `lock_unix.go`, `lock_windows.go` |
 | Snapshot adulterado | SHA-256 por arquivo, restauração transacional com rollback. | `snapshot.go` |
 | Dados que os endpoints expõem | Só caminhos das worktrees conhecidas e metadados; o Vault fica restrito a `vault.scope`; hooks e consumo não guardam prompt nem transcript. | `README.md`, seção Segurança |

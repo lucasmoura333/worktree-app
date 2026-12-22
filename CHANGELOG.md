@@ -4,6 +4,12 @@ Mudanças relevantes por versão. Formato baseado em [Keep a Changelog](https://
 versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em cada
 [release](https://github.com/lucasmoura333/worktree-app/releases).
 
+## [Não lançado]
+
+### Adicionado
+- Publicação automática: enviar uma tag `vX.Y.Z` compila os binários Linux e Windows, gera
+  o `SHA256SUMS` e cria a release com as notas deste arquivo.
+
 ## [0.4.0] - 2026-12-12
 
 Ciclo da v0.4.0: respostas a uma revisão externa (segurança, portabilidade,

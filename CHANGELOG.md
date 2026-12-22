@@ -4,6 +4,12 @@ Mudanças relevantes por versão. Formato baseado em [Keep a Changelog](https://
 versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em cada
 [release](https://github.com/lucasmoura333/worktree-app/releases).
 
+## [Não lançado]
+
+### Corrigido
+- "Abrir pasta" funciona no Linux nativo, com `xdg-open`; antes todo Linux era tratado como
+  WSL e o botão respondia erro 500 (#41).
+
 ## [0.4.0] - 2026-12-12
 
 Ciclo da v0.4.0: respostas a uma revisão externa (segurança, portabilidade,

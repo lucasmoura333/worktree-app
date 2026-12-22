@@ -194,7 +194,7 @@ Aceita comentários `//`. Veja [`config.example.json`](config.example.json).
 | `tasksDir`, `workspaceTemplate`, `editor` | pasta de tasks, modelo de `.code-workspace` e comando do editor |
 | `vault` | opcional: notas no Obsidian (abaixo) |
 | `reader` | opcional: leitor de notas (abaixo) |
-| `stateDir` | registros dos agentes e snapshots (padrão `$WT_STATE_DIR` ou `~/.local/state/worktree-app`) |
+| `stateDir` | registros dos agentes e snapshots (padrão `$WT_STATE_DIR` ou `~/.local/state/worktree-app`); se definir, veja [como o hook acha essa pasta](examples/hooks/README.md) |
 | `distro` | distro do WSL para o terminal (padrão `$WSL_DISTRO_NAME`) |
 | `terminal` | argv da aba nova com `{title}` `{path}` `{distro}` `{cmd}`; padrão no WSL: `wt.exe -w 0 nt --title {title} wsl.exe -d {distro} --cd {path} -e {cmd}`; vazio desliga |
 | `agents` | `{"nome": {"new": [...], "resume": [..., "{session}"]}}`; padrão: `claude`, `codex`, `opencode`; ex. agy: `{"new":["agy"],"resume":["agy","--conversation","{session}"]}` |

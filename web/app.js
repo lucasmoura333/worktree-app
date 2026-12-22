@@ -64,6 +64,17 @@ function logLine(ev) {
   const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
   box.append(line);
   if (atBottom) box.scrollTop = box.scrollHeight;
+  // Recolhida, a barra mostra a última linha; erro abre o painel sozinho.
+  const last = $("#log-last");
+  last.textContent = (ev.repo ? ev.repo + ": " : "") + ev.msg;
+  last.className = "l-" + (ev.level === "done" && !ev.ok ? "error" : ev.level || "info");
+  if (ev.level === "error" || (ev.level === "done" && !ev.ok)) toggleLog(true);
+}
+
+function toggleLog(open) {
+  $("#log-painel").hidden = !open;
+  $("#log-toggle").setAttribute("aria-expanded", String(open));
+  if (open) $("#log-body").scrollTop = $("#log-body").scrollHeight;
 }
 
 function setBusy(v) {
@@ -114,6 +125,8 @@ async function stream(url, body) {
 
 // ---------- estado ----------
 
+let lastVaultError = "";
+
 async function refresh() {
   try {
     state = await getJSON("/api/state");
@@ -140,7 +153,6 @@ async function refresh() {
   if (state.demo) {
     $("#root").textContent =
       "Prévia visual · dados de exemplo · repositórios e Vault não são alterados";
-    $("#vault-status").textContent = "Prévia das conexões com o Obsidian";
   }
   $("#btn-fetch").disabled = !!state.demo;
   $("#updated").textContent =
@@ -150,12 +162,15 @@ async function refresh() {
       minute: "2-digit",
     });
   $("#vault-status").textContent = state.demo
-    ? "Prévia · conexões de exemplo com o Obsidian"
+    ? "Conexões de exemplo com o Obsidian."
     : state.vaultError
       ? "Vault: " + state.vaultError
       : state.vault
-        ? "Conectado ao Obsidian · notas geradas em " + vaultScope() + "/worktrees/"
+        ? "Conectado ao Obsidian, notas geradas em " + vaultScope() + "/worktrees/."
         : "Vault não configurado. Defina vault.path no config.json para conectar.";
+  if (state.vaultError && state.vaultError !== lastVaultError)
+    logLine({ level: "error", msg: "Vault: " + state.vaultError });
+  lastVaultError = state.vaultError || "";
   const repoFilter = $("#repo-filter");
   const selectedRepo =
     repoFilter.value || new URLSearchParams(location.search).get("repo") || "";
@@ -466,42 +481,12 @@ async function create() {
 
 // ---------- features ----------
 
-function badges(wt, f) {
-  const b = [];
-  const tag = (cls, text, title) =>
-    h("span", { class: "tag " + cls, title }, text);
-  if (wt.error) b.push(tag("err", "erro", wt.error));
-  if (wt.dirty > 0)
-    b.push(tag("warn", plural(wt.dirty, "alteração", "alterações")));
-  if (wt.unpushed > 0)
-    b.push(
-      tag(
-        "warn",
-        wt.unpushed + " fora do remoto",
-        "commits que não estão em nenhum remoto",
-      ),
-    );
-  if (wt.upstream) {
-    if (wt.ahead || wt.behind)
-      b.push(tag("", "↑" + wt.ahead + " ↓" + wt.behind, wt.upstream));
-  } else if (!wt.error) {
-    b.push(tag("", "sem upstream"));
-  }
-  if (wt.missingFiles.length)
-    b.push(tag("warn", "faltam: " + wt.missingFiles.join(", ")));
-  if (wt.missingDeps.length)
-    b.push(tag("", "sem " + wt.missingDeps.join(", ")));
-  if (wt.linkedDeps.length)
-    b.push(tag("", "link: " + wt.linkedDeps.join(", ")));
-  if (wt.branch && !wt.branch.includes(f.name))
-    b.push(tag("", "branch ≠ pasta"));
-  if (!b.some((x) => /warn|err/.test(x.className))) b.unshift(tag("ok", "ok"));
-  return h("div", { class: "badges" }, b);
-}
-
-// One visual card per worktree; the original feature remains the unit of removal.
-let view = new URLSearchParams(location.search).get("view") || "cards";
-if (!["cards", "map", "archived"].includes(view)) view = "cards";
+// Palco: uma worktree em foco e as outras na fila, por estado. A remoção
+// continua valendo para a feature inteira.
+const VIEWS = ["cards", "map", "archived", "diag"];
+const viewFrom = (p) =>
+  VIEWS.includes(p.get("view")) ? p.get("view") : location.hash === "#diagnostico" ? "diag" : "cards";
+let view = viewFrom(new URLSearchParams(location.search));
 function notePath(value) {
   return (value || "").replace(/^\[\[|\]\]$/g, "").split("|")[0];
 }
@@ -517,12 +502,11 @@ function noteHref(value) {
     encodeURIComponent(notePath(value))
   );
 }
-function docLink(value, label, icon = "↗") {
+function docLink(value, label) {
   if (previewOnly() && value)
     return h(
       "span",
       { class: "doc-link", title: notePath(value) },
-      h("span", { "aria-hidden": "true" }, icon),
       label || noteLabel(value),
     );
   return value && state.vault
@@ -534,7 +518,6 @@ function docLink(value, label, icon = "↗") {
           title: notePath(value) + " · clique lê aqui, Ctrl+clique abre no Obsidian",
           "data-note": value,
         },
-        h("span", { "aria-hidden": "true" }, icon),
         label || noteLabel(value),
       )
     : null;
@@ -550,319 +533,383 @@ function updatedLabel(value) {
       })
     : "Estado desta leitura";
 }
-function worktreeCard(wt, f, removed = false) {
-  const attention =
-    wt.error ||
-    wt.dirty > 0 ||
-    wt.unpushed !== 0 ||
-    !wt.upstream ||
-    wt.missingFiles.length > 0 ||
-    wt.missingDeps.length > 0;
-  const connection = wt.connection || {};
-  const menu = h(
-    "div",
-    { class: "action-menu" },
-    h(
-      "button",
-      {
-        disabled: !state.vault || busy || !!state.vaultError,
-        onclick: () => editConnections(wt),
-      },
-      "Editar conexões",
-    ),
-    !removed
-      ? h(
-          "button",
-          { class: "act", onclick: () => openPath(wt.path, "explorer") },
-          "Abrir pasta",
-        )
-      : null,
-    !removed
-      ? f.workspaces.map((ws) =>
-          h(
-            "button",
-            { class: "act", onclick: () => openPath(ws, "editor") },
-            "Abrir workspace",
-          ),
-        )
-      : null,
-    !removed && wt.missingFiles.length
-      ? h(
-          "button",
-          {
-            class: "act",
-            onclick: () =>
-              stream("/api/setup", {
-                repo: wt.repo,
-                path: wt.path,
-                install: false,
-              }),
-          },
-          "Copiar arquivos locais",
-        )
-      : null,
-    !removed && wt.missingDeps.length
-      ? h(
-          "button",
-          {
-            class: "act",
-            onclick: () =>
-              stream("/api/setup", {
-                repo: wt.repo,
-                path: wt.path,
-                install: true,
-              }),
-          },
-          "Instalar dependências",
-        )
-      : null,
-    !removed
-      ? h("button", { onclick: () => openDiff(wt) }, "Comparar…")
-      : null,
-    !removed
-      ? h("button", { onclick: () => takeSnapshot(wt) }, "Snapshot agora")
-      : null,
-    !removed
-      ? h("button", { onclick: () => openSnapshots(wt) }, "Snapshots…")
-      : null,
-    !removed && state.terminal
-      ? (state.agentNames || []).flatMap((ag) => [
-          h("button", { onclick: () => launchTerminal(wt.path, ag, false) }, "▶ " + ag + " (novo)"),
-          paintResume(
-            h(
-              "button",
-              {
-                "data-resume-path": wt.path,
-                "data-resume-agent": ag,
-                onclick: () => launchTerminal(wt.path, ag, true),
-              },
-              "↺ " + ag + " (retomar)",
-            ),
-          ),
-        ])
-      : null,
-    !removed
-      ? h(
-          "button",
-          { class: "danger act", onclick: () => openRemove(f) },
-          "Remover feature…",
-        )
-      : null,
+// ---------- palco ----------
+
+let foco = null; // chave da worktree escolhida; null segue a primeira da fila
+let maisAberto = false;
+
+const chaveDe = (wt) => wt.path || wt.repo + "/" + wt.feature;
+
+function itensAtivos() {
+  return (state?.features || []).flatMap((f) => f.worktrees.map((wt) => ({ wt, f })));
+}
+
+function haQuanto(since) {
+  const t = new Date(since);
+  if (Number.isNaN(+t) || t.getFullYear() < 2000) return "";
+  const min = Math.floor((Date.now() - t) / 60000);
+  if (min < 1) return "há menos de 1 min";
+  if (min < 60) return "há " + min + " min";
+  const horas = Math.floor(min / 60);
+  return horas < 48 ? "há " + horas + " h" : "há " + Math.floor(horas / 24) + " dias";
+}
+
+function assinaturaAgentes() {
+  return JSON.stringify([
+    agentsState.agents.filter((a) => a.alive).map((a) => [a.path, agentKey(a), a.state, a.since]),
+    agentsState.liveByPath || {},
+  ]);
+}
+
+const GRUPOS = [
+  ["voce", (n) => (n === 1 ? "1 pede você" : n + " pedem você")],
+  ["anda", (n) => n + " em andamento"],
+  ["dia", (n) => n + " em dia"],
+  ["removida", (n) => plural(n, "removida", "removidas")],
+];
+
+const lista = (nomes) =>
+  nomes.length > 2 ? nomes.slice(0, 2).join(", ") + " e mais " + (nomes.length - 2) : nomes.join(" e ");
+
+// situacao resume a worktree num grupo da fila, numa frase e na ação que
+// resolve. Vale a primeira que casar: o que trava vem antes do que anda.
+function situacao(wt, removida) {
+  if (removida) return { grupo: "removida", texto: "Removida, histórico preservado" };
+  const vivos = liveAgentsIn(wt.path);
+  const agente = (st) => vivos.find((a) => a.state === st);
+  const code = { rotulo: "Abrir no Code", id: "code", run: () => openPath(wt.path, "editor") };
+  const terminal = state.terminal
+    ? { rotulo: "Abrir terminal", id: "terminal", run: () => launchTerminal(wt.path, "", false) }
+    : code;
+  const comparar = { rotulo: "Comparar", id: "comparar", livre: true, run: () => openDiff(wt) };
+  const preparar = (rotulo, install) => ({
+    rotulo,
+    id: install ? "deps" : "arquivos",
+    run: () => stream("/api/setup", { repo: wt.repo, path: wt.path, install }),
+  });
+  let a;
+  if (wt.error) return { grupo: "voce", texto: "Não deu para ler o estado", acao: code };
+  if ((a = agente("waiting")))
+    return { grupo: "voce", texto: a.agent + " espera você", since: a.since, acao: terminal };
+  if (liveCount(wt.path) > 1)
+    return { grupo: "voce", texto: liveCount(wt.path) + " agentes na mesma pasta", acao: terminal };
+  if ((a = agente("working")))
+    return { grupo: "anda", texto: a.agent + " trabalhando", since: a.since, acao: terminal };
+  if ((a = agente("running")))
+    return { grupo: "anda", texto: a.agent + " ativo, sem hook", acao: terminal };
+  if (wt.missingFiles.length)
+    return {
+      grupo: "voce",
+      texto: (wt.missingFiles.length === 1 ? "Falta " : "Faltam ") + lista(wt.missingFiles),
+      acao: preparar("Copiar arquivos locais", false),
+    };
+  if (wt.missingDeps.length)
+    return {
+      grupo: "voce",
+      texto: (wt.missingDeps.length === 1 ? "Falta instalar " : "Faltam instalar ") + lista(wt.missingDeps),
+      acao: preparar("Instalar dependências", true),
+    };
+  if (wt.unpushed > 0)
+    return { grupo: "voce", texto: plural(wt.unpushed, "commit", "commits") + " fora do remoto", acao: comparar };
+  if (wt.unpushed < 0)
+    return { grupo: "voce", texto: "Não deu para conferir os commits", acao: code };
+  if (wt.dirty > 0)
+    return { grupo: "anda", texto: plural(wt.dirty, "alteração", "alterações") + " sem commit", acao: code };
+  a = agente("done");
+  return { grupo: "dia", texto: a ? "Em dia, " + a.agent + " concluiu" : "Em dia", acao: code };
+}
+
+function fraseDe(s) {
+  return [s.texto, s.since ? [" ", h("span", { "data-since": s.since }, haQuanto(s.since))] : null].flat();
+}
+
+// O nome vira cartaz: quebra nos separadores, em até três linhas parecidas.
+function linhasDoNome(nome) {
+  const partes = nome.split(/[-_/\s]+/).filter(Boolean);
+  while (partes.length > 3) {
+    let menor = 0;
+    for (let i = 1; i < partes.length - 1; i++)
+      if ((partes[i] + partes[i + 1]).length < (partes[menor] + partes[menor + 1]).length) menor = i;
+    partes.splice(menor, 2, partes[menor] + "-" + partes[menor + 1]);
+  }
+  return partes.length ? partes : [nome];
+}
+
+function galho() {
+  return svg(
+    "svg",
+    { class: "galho", viewBox: "0 0 1000 160", preserveAspectRatio: "xMaxYMid slice", "aria-hidden": "true" },
+    [
+      "M1000 84 C860 62 720 100 560 90 C420 82 240 108 0 88 C240 118 420 98 560 112 C720 128 860 104 1000 150 Z",
+      "M700 100 C672 66 640 58 612 22 C650 46 700 54 734 100 Z M430 96 C400 122 360 122 330 154 C346 116 380 104 404 92 Z M890 88 C880 50 900 34 896 4 C920 34 912 60 926 92 Z M240 102 C214 84 190 84 168 60 C200 72 236 78 262 100 Z",
+      "M612 22 C590 20 578 8 574 -4 C594 -4 610 6 612 22 Z M330 154 C312 158 296 152 286 142 C304 136 322 140 330 154 Z M168 60 C150 62 134 54 126 42 C146 38 162 46 168 60 Z M660 62 C640 66 622 60 612 48 C632 44 652 48 660 62 Z M200 78 C186 90 168 92 154 86 C166 74 184 70 200 78 Z",
+    ].map((d) => svg("path", { d })),
   );
+}
+
+// Um pássaro por agente em foco: pousado espera ou terminou, voando trabalha.
+function passaro(voando) {
+  return voando
+    ? svg(
+        "svg",
+        { class: "passaro voa", viewBox: "0 0 240 150", "aria-hidden": "true" },
+        svg("path", { d: "M4 80 L34 68 C58 58 90 60 142 70 C172 76 200 82 238 74 L208 90 L232 104 C190 106 150 100 120 94 C84 96 50 90 4 80 Z" }),
+        svg("path", { class: "asa", d: "M84 72 C98 40 132 12 190 0 C166 30 152 52 148 78 Z" }),
+        svg("path", { class: "asa", d: "M96 74 C96 46 104 26 126 6 C124 34 128 52 140 78 Z" }),
+      )
+    : svg(
+        "svg",
+        { class: "passaro", viewBox: "0 0 200 180", "aria-hidden": "true" },
+        svg("path", { d: "M14 64 L42 52 C48 34 72 30 86 47 C98 62 124 78 144 104 L198 166 L182 171 L138 146 C120 158 84 156 66 132 C54 116 50 92 48 74 Z" }),
+        svg("path", { class: "pernas", d: "M94 148 L88 180 M112 150 L108 180" }),
+        svg("circle", { class: "olho", cx: 60, cy: 54, r: 4 }),
+      );
+}
+
+function detalhes(wt, f) {
+  const out = [];
+  if (wt.error) out.push(wt.error);
+  const git = [wt.dirty > 0 ? plural(wt.dirty, "alteração", "alterações") : "Sem alterações"];
+  if (wt.ahead) git.push(plural(wt.ahead, "commit", "commits") + " à frente");
+  if (wt.behind) git.push(plural(wt.behind, "commit", "commits") + " atrás");
+  if (wt.unpushed > 0) git.push(wt.unpushed + " fora do remoto");
+  if (!wt.upstream) git.push("sem upstream");
+  if (!wt.error) out.push(git.join(", "));
+  if (wt.missingFiles.length) out.push("Arquivos que faltam: " + wt.missingFiles.join(", "));
+  if (wt.missingDeps.length) out.push("Dependências que faltam: " + wt.missingDeps.join(", "));
+  if (wt.linkedDeps.length) out.push("Dependências por link: " + wt.linkedDeps.join(", "));
+  if (wt.branch && !wt.branch.includes(f.name)) out.push("A branch não leva o nome da pasta");
+  return out;
+}
+
+function acoesDe(wt, f, s) {
+  const b = (id, rotulo, run, attrs = {}) =>
+    h("button", { "data-k": "acao-" + id, onclick: run, ...attrs }, rotulo);
+  const act = { class: "act" };
+  const principal = s.acao;
+  const visiveis = [
+    ["code", "Code", () => openPath(wt.path, "editor"), act],
+    state.terminal ? ["terminal", "Terminal", () => launchTerminal(wt.path, "", false)] : null,
+    ["pasta", "Abrir pasta", () => openPath(wt.path, "explorer"), act],
+    ["comparar", "Comparar", () => openDiff(wt)],
+  ];
+  const mais = [
+    ...f.workspaces.map((ws, i) => ["ws" + i, "Abrir workspace", () => openPath(ws, "editor"), act]),
+    wt.missingFiles.length
+      ? ["arquivos", "Copiar arquivos locais", () => stream("/api/setup", { repo: wt.repo, path: wt.path, install: false }), act]
+      : null,
+    wt.missingDeps.length
+      ? ["deps", "Instalar dependências", () => stream("/api/setup", { repo: wt.repo, path: wt.path, install: true }), act]
+      : null,
+    ["snapshot", "Snapshot agora", () => takeSnapshot(wt), act],
+    ["snapshots", "Ver snapshots", () => openSnapshots(wt)],
+    ["conexoes", "Editar conexões", () => editConnections(wt), { disabled: !state.vault || !!state.vaultError }],
+  ];
+  const botoes = (l) => l.filter((x) => x && x[0] !== principal.id).map((x) => b(...x));
+  const agentes = state.terminal
+    ? (state.agentNames || []).flatMap((ag) => [
+        b("novo-" + ag, "Abrir " + ag, () => launchTerminal(wt.path, ag, false)),
+        paintResume(
+          b("retomar-" + ag, "Retomar " + ag, () => launchTerminal(wt.path, ag, true), {
+            "data-resume-path": wt.path,
+            "data-resume-agent": ag,
+          }),
+        ),
+      ])
+    : [];
   return h(
-    "article",
-    { class: "worktree-card" },
+    "div",
+    { class: "acoes" },
+    b("principal", principal.rotulo, principal.run, { class: "primary" + (principal.livre ? "" : " act") }),
+    botoes(visiveis),
     h(
-      "div",
-      { class: "card-top" },
-      h("span", { class: "repo-chip" }, wt.repoDir),
-      !removed
-        ? h(
-            "span",
-            { class: "agent-slot", "data-agent-path": wt.path },
-            liveAgentsIn(wt.path).map(agentChip),
-            liveCount(wt.path) > 1 ? concurrentChip(liveCount(wt.path), liveAgentsIn(wt.path)) : null,
-          )
-        : null,
-      h(
-        "span",
-        {
-          class:
-            "state-chip " + (removed ? "removed" : attention ? "warn" : ""),
-        },
-        removed ? "Removido" : attention ? "Atenção" : "Em dia",
-      ),
-    ),
-    h(
-      "div",
-      { class: "card-content" },
-      h("h3", {}, wt.feature || f.name),
+      "details",
+      { open: maisAberto, ontoggle: (e) => (maisAberto = e.target.open) },
+      h("summary", { "data-k": "mais" }, "Mais"),
       h(
         "div",
-        { class: "branch-line" },
-        h("span", { "aria-hidden": "true" }, "⑂"),
-        wt.branch || "detached " + wt.head,
-      ),
-      h(
-        "div",
-        { class: "git-metrics" },
-        h(
-          "span",
-          { class: wt.dirty ? "dirty" : "" },
-          "● " + (wt.dirty || 0) + " alter.",
-        ),
-        h(
-          "span",
-          { title: wt.upstream || "Sem upstream" },
-          "↑ " + (wt.ahead || 0) + "  ↓ " + (wt.behind || 0),
-        ),
-        wt.port ? h("span", {}, ":" + wt.port) : null,
-      ),
-      !removed
-        ? badges(wt, f)
-        : h("span", { class: "mono" }, "SHA preservado: " + wt.head),
-      h(
-        "div",
-        { class: "document-links" },
-        docLink(connection.front, null, "⌁"),
-        docLink(
-          connection.lastSavepoint,
-          "Savepoint · " + noteLabel(connection.lastSavepoint),
-          "↶",
-        ),
-        docLink(connection.note, "Nota da worktree", "◇"),
-        !connection.front
-          ? h("span", { class: "unlinked" }, "Frente ainda não vinculada")
-          : null,
-      ),
-    ),
-    h(
-      "div",
-      { class: "card-bottom" },
-      h("span", { class: "card-time" }, updatedLabel(connection.updatedAt)),
-      h(
-        "div",
-        { class: "row" },
-        !removed && state.terminal
-          ? h(
-              "button",
-              {
-                class: "open-term",
-                title: "Abrir um terminal nesta worktree",
-                onclick: () => launchTerminal(wt.path, "", false),
-              },
-              ">_",
-            )
-          : null,
-        !removed
-          ? h(
-              "button",
-              {
-                class: "open-code act",
-                onclick: () => openPath(wt.path, "editor"),
-              },
-              "↗ Code",
-            )
-          : null,
-        h(
-          "details",
-          { class: "more-actions" },
-          h("summary", { "aria-label": "Ações de " + wt.feature }, "···"),
-          menu,
-        ),
+        { class: "acoes" },
+        botoes(mais),
+        agentes,
+        b("remover", "Remover feature", () => openRemove(f), { class: "danger act" }),
       ),
     ),
   );
 }
-function renderFeatures() {
-  if (!state) return;
+
+function palco({ wt, f, s }, corte) {
+  const removida = s.grupo === "removida";
+  const c = wt.connection || {};
+  const nome = wt.feature || f.name;
+  const linhas = linhasDoNome(nome);
+  const vivos = removida ? [] : liveAgentsIn(wt.path);
+  const ave = ["waiting", "working", "running", "done"].map((st) => vivos.find((a) => a.state === st)).find(Boolean);
+  const el = h(
+    "section",
+    { id: "foco", class: "palco g-" + s.grupo + (corte ? " corte" : ""), "aria-label": "Em foco: " + nome },
+    h(
+      "div",
+      { class: "cartaz" },
+      h("h1", { "aria-label": nome }, linhas.map((l) => h("span", { "aria-hidden": "true" }, h("i", {}, l)))),
+      h("div", { class: "cena" }, galho(), ave ? passaro(ave.state === "working" || ave.state === "running") : null),
+    ),
+    h(
+      "div",
+      { class: "ficha" },
+      h("p", { class: "frase" }, fraseDe(s)),
+      removida
+        ? h("p", { class: "fatos" }, "Commit preservado: " + wt.head, h("br"), "Última leitura: " + updatedLabel(c.updatedAt))
+        : h("p", { class: "fatos" }, detalhes(wt, f).flatMap((d, i) => (i ? [h("br"), d] : [d]))),
+      h(
+        "p",
+        { class: "fatos" },
+        wt.repoDir + (wt.port ? ", porta " + wt.port : ""),
+        h("br"),
+        wt.branch ? "Branch " + wt.branch : "Sem branch, em " + wt.head,
+      ),
+      h(
+        "p",
+        { class: "notas" },
+        docLink(c.front, c.front ? "Frente " + noteLabel(c.front) : null),
+        docLink(c.lastSavepoint, c.lastSavepoint ? "Savepoint " + noteLabel(c.lastSavepoint) : null),
+        docLink(c.note, "Nota da worktree"),
+        removida ? null : h("span", { class: "agent-slot", "data-agent-path": wt.path }),
+      ),
+      removida
+        ? h(
+            "div",
+            { class: "acoes" },
+            h(
+              "button",
+              { "data-k": "acao-conexoes", disabled: !state.vault || !!state.vaultError, onclick: () => editConnections(wt) },
+              "Editar conexões",
+            ),
+          )
+        : acoesDe(wt, f, s),
+    ),
+  );
+  el.style.setProperty("--letras", Math.max(5, ...linhas.map((l) => l.length)));
+  el.style.setProperty("--linhas", linhas.length);
+  return el;
+}
+
+function fila(itens, atual) {
+  const nomes = itens.map(({ wt, f }) => wt.feature || f.name);
+  return h(
+    "div",
+    { class: "fila" },
+    GRUPOS.map(([g, titulo]) => {
+      const meus = itens.filter((x) => x.s.grupo === g);
+      if (!meus.length) return null;
+      return h(
+        "section",
+        { class: "g-" + g },
+        h("h2", {}, titulo(meus.length)),
+        h(
+          "ul",
+          {},
+          meus.map((x) => {
+            const nome = x.wt.feature || x.f.name;
+            const repetido = nomes.filter((n) => n === nome).length > 1;
+            return h(
+              "li",
+              {},
+              h(
+                "button",
+                {
+                  "data-k": "fila-" + chaveDe(x.wt),
+                  "aria-pressed": String(x === atual),
+                  onclick: () => focar(chaveDe(x.wt)),
+                },
+                h("b", {}, nome),
+                h("span", {}, g === "removida" ? x.wt.repoDir : [repetido ? x.wt.repoDir + ": " : null, fraseDe(x.s)].flat()),
+              ),
+            );
+          }),
+        ),
+      );
+    }),
+  );
+}
+
+function focar(chave) {
+  const mudou = chave !== $("#foco")?.dataset.chave;
+  foco = chave;
+  if (mudou) maisAberto = false;
+  saveFilters();
+  renderFeatures(mudou);
+  // Empilhado (tela estreita), o palco fica acima da fila: volta até ele.
+  const el = $("#foco");
+  if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
+}
+
+function vazio(query, repo) {
+  const filtrado = query || repo;
+  const [titulo, texto] = filtrado
+    ? ["Nenhuma worktree encontrada", "Ajuste a busca ou o filtro de repo."]
+    : view === "archived"
+      ? ["Nenhuma worktree removida", "As notas das worktrees removidas ficam no Vault e aparecem aqui."]
+      : ["Nenhuma worktree ainda", "Crie a primeira para trabalhar numa tarefa sem misturar com as outras."];
+  return h(
+    "div",
+    { class: "empty" },
+    h("h1", {}, titulo),
+    h("p", {}, texto),
+    !filtrado && view !== "archived"
+      ? h("button", { class: "primary", onclick: openCreate }, "Nova worktree")
+      : null,
+  );
+}
+
+function renderFeatures(corte = false) {
+  for (const b of document.querySelectorAll("nav [data-view]")) {
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
   const box = $("#features");
+  box.hidden = view === "diag";
+  $("#diagnostico").hidden = view !== "diag";
+  if (!state || view === "diag") return;
   const query = $("#search").value.trim().toLocaleLowerCase("pt-BR");
   const repo = $("#repo-filter").value;
-  const active = state.features.flatMap((f) =>
-    f.worktrees.map((wt) => ({ wt, f })),
-  );
+  const removidas = view === "archived";
   const items = (
-    view === "archived"
-      ? (state.archived || []).map((wt) => ({
-          wt,
-          f: { name: wt.feature, workspaces: [] },
-        }))
-      : active
+    removidas
+      ? (state.archived || []).map((wt) => ({ wt, f: { name: wt.feature, workspaces: [] } }))
+      : itensAtivos()
   ).filter(
     ({ wt }) =>
       (!repo || wt.repo === repo) &&
-      [
-        wt.feature,
-        wt.branch,
-        wt.repoDir,
-        wt.connection?.front,
-        wt.connection?.lastSavepoint,
-      ]
+      [wt.feature, wt.branch, wt.repoDir, wt.connection?.front, wt.connection?.lastSavepoint]
         .join(" ")
         .toLocaleLowerCase("pt-BR")
         .includes(query),
   );
-  $("#feature-count").textContent = active.length;
-  document
-    .querySelectorAll("[data-view]")
-    .forEach((button) =>
-      button.setAttribute("aria-pressed", String(button.dataset.view === view)),
-    );
   // Mapa: grafo local das notas (graph.js). Com ?center= não depende do filtro.
   if (view === "map") {
     renderGraph(box, items);
     return;
   }
   if (!items.length) {
-    box.replaceChildren(
-      h(
-        "div",
-        { class: "empty" },
-        h(
-          "h3",
-          {},
-          query || repo
-            ? "Nenhum resultado por aqui."
-            : view === "archived"
-              ? "O histórico começa no próximo ciclo."
-              : "Espaço livre para a próxima ideia.",
-        ),
-        h(
-          "p",
-          {},
-          query || repo
-            ? "Ajuste a busca ou o filtro de repositório."
-            : view === "archived"
-              ? "Notas geradas de worktrees removidas ficam preservadas no Vault."
-              : "Crie uma worktree para trabalhar sem misturar contextos.",
-        ),
-        !query && !repo && view !== "archived"
-          ? h(
-              "button",
-              { class: "primary", onclick: openCreate },
-              "＋ Criar primeira worktree",
-            )
-          : null,
-      ),
-    );
+    box.replaceChildren(vazio(query, repo));
     return;
   }
-  const groups = new Map();
-  for (const item of items) {
-    const front = item.wt.connection?.front || "";
-    if (!groups.has(front)) groups.set(front, []);
-    groups.get(front).push(item);
+  for (const x of items) x.s = situacao(x.wt, removidas);
+  const ordem = GRUPOS.flatMap(([g]) => items.filter((x) => x.s.grupo === g));
+  const atual = ordem.find((x) => chaveDe(x.wt) === foco) || ordem[0];
+  const tecla = document.activeElement?.dataset?.k;
+  const el = palco(atual, corte);
+  el.dataset.chave = chaveDe(atual.wt);
+  box.replaceChildren(h("div", { class: "palco-fila" }, el, fila(ordem, atual)));
+  for (const slot of box.querySelectorAll("[data-agent-path]")) {
+    const n = liveCount(slot.dataset.agentPath);
+    const mine = liveAgentsIn(slot.dataset.agentPath);
+    slot.replaceChildren(...mine.map(agentChip), ...(n > 1 ? [concurrentChip(n, mine)] : []));
   }
-  box.replaceChildren(
-    ...Array.from(groups, ([front, entries]) =>
-      h(
-        "section",
-        { class: "front-group" },
-        h(
-          "div",
-          { class: "group-heading" },
-          h("span", { class: "group-dot", "aria-hidden": "true" }),
-          front && state.vault && !previewOnly()
-            ? h("a", { href: noteHref(front), "data-note": front }, noteLabel(front))
-            : front
-              ? noteLabel(front)
-              : "Sem frente vinculada",
-          h(
-            "span",
-            { class: "group-count" },
-            plural(entries.length, "worktree", "worktrees"),
-          ),
-        ),
-        h(
-          "div",
-          { class: "card-grid" },
-          entries.map(({ wt, f }) => worktreeCard(wt, f, view === "archived")),
-        ),
-      ),
-    ),
-  );
+  // Redesenhar não pode tirar o teclado de onde estava.
+  if (tecla) box.querySelector('[data-k="' + CSS.escape(tecla) + '"]')?.focus({ preventScroll: true });
 }
+
 function openCreate() {
   $("#create-dlg").showModal();
   $("#feature").focus();
@@ -1250,14 +1297,17 @@ for (const el of document.querySelectorAll("#opt-fetch, #opt-tasks, #opt-ws")) {
 }
 $("#btn-create").addEventListener("click", create);
 $("#btn-refresh").addEventListener("click", refresh);
+$("#log-toggle").addEventListener("click", () => toggleLog($("#log-painel").hidden));
 $("#diag-refresh").addEventListener("click", () => loadDiag(true));
 $("#btn-fetch").addEventListener("click", async () => {
   await stream("/api/fetch", { repos: [] });
   for (const k of Object.keys(branches)) loadBranches(k, true);
 });
-$("#log-clear").addEventListener("click", () =>
-  $("#log-body").replaceChildren(),
-);
+$("#log-clear").addEventListener("click", () => {
+  $("#log-body").replaceChildren();
+  $("#log-last").textContent = "Nenhuma operação ainda";
+  $("#log-last").className = "";
+});
 
 $("#btn-new").addEventListener("click", openCreate);
 $("#close-create").addEventListener("click", () => $("#create-dlg").close());
@@ -1273,10 +1323,12 @@ function saveFilters() {
   history.replaceState(null, "", "?" + p + location.hash);
 }
 $("#search").addEventListener("input", () => {
+  if (view === "diag") view = "cards";
   saveFilters();
   renderFeatures();
 });
 $("#repo-filter").addEventListener("change", () => {
+  if (view === "diag") view = "cards";
   saveFilters();
   renderFeatures();
 });
@@ -1287,33 +1339,27 @@ document.querySelectorAll("[data-view]").forEach((button) =>
     renderFeatures();
   }),
 );
-const themeKeys = ["street", "neo", "grunge", "frasurbane"];
+const themeKeys = ["palco", "street", "neo", "grunge", "frasurbane"];
+// Cada opção troca só as três cores de estado; o desenho é o mesmo.
 function applyTheme(theme) {
-  const key = themeKeys.includes(theme) ? theme : "street";
-  document.body.dataset.theme = key;
+  const key = themeKeys.includes(theme) ? theme : "palco";
+  document.body.dataset.cores = key;
   $("#theme").value = key;
-  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(
-    document.body,
-  )
-    .getPropertyValue("--paper")
-    .trim();
 }
 try {
-  applyTheme(localStorage.getItem("wt-theme"));
+  applyTheme(localStorage.getItem("wt-cores"));
 } catch {
-  applyTheme("street");
+  applyTheme("palco");
 }
 $("#theme").addEventListener("change", (e) => {
   applyTheme(e.target.value);
   try {
-    localStorage.setItem("wt-theme", e.target.value);
+    localStorage.setItem("wt-cores", e.target.value);
   } catch {}
 });
 window.addEventListener("popstate", () => {
   const p = new URLSearchParams(location.search);
-  view = ["cards", "map", "archived"].includes(p.get("view"))
-    ? p.get("view")
-    : "cards";
+  view = viewFrom(p);
   $("#search").value = p.get("q") || "";
   $("#repo-filter").value = p.get("repo") || "";
   renderFeatures();
@@ -1335,7 +1381,7 @@ function readerLink(target, embed) {
       "data-note": path,
       title: path,
     },
-    embed ? "📎 " + label : label,
+    label,
   );
 }
 
@@ -1467,7 +1513,7 @@ async function openDoc(link, push = true) {
 
 document.addEventListener("click", (e) => {
   const a = e.target.closest("a[data-note]");
-  if (!a || state?.demo || !state?.vault) return;
+  if (!a || previewOnly() || !state?.vault) return;
   if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   openDoc(a.dataset.note);
@@ -1501,6 +1547,7 @@ const AGENT_LABEL = {
 let agentsState = { agents: [], counts: {} };
 const agentSeen = new Map(); // agente/sessão -> último estado (para avisar)
 let agentTimer = 0;
+let agentSig = "";
 
 function agentKey(a) {
   return a.agent + "/" + (a.session || "pid" + a.pid);
@@ -1559,7 +1606,7 @@ function concurrentChip(n, live) {
         live.map((a) => a.agent + "/" + (a.session || a.pid)).join("\n") +
         "\nDuas sessões na mesma worktree podem sobrescrever o trabalho uma da outra.",
     },
-    "⚠ " + n + " vivos",
+    n + " agentes vivos aqui",
   );
 }
 
@@ -1579,8 +1626,8 @@ function agentChip(a) {
         "\n" +
         usageTitle(a),
     },
-    a.agent + " · " + label,
-    u ? h("span", { class: "agent-usage" }, " · " + u) : null,
+    a.agent + " " + label,
+    u ? h("span", { class: "agent-usage" }, " " + u) : null,
   );
 }
 
@@ -1810,7 +1857,7 @@ async function openSnapshots(wt) {
 }
 
 async function launchTerminal(path, agent, resume) {
-  if (!resume) {
+  if (agent && !resume) {
     const live = liveAgentsIn(path);
     if (live.length) {
       const names = [...new Set(live.map((a) => a.agent))].join(", ");
@@ -1853,35 +1900,43 @@ function paintAgents() {
   const c = agentsState.counts || {};
   const bar = $("#agents-bar");
   const parts = [
-    ["waiting", c.waiting, "✋"],
-    ["working", c.working, "⚙"],
-    ["done", c.done, "✓"],
-    ["running", c.running, "●"],
+    ["waiting", c.waiting],
+    ["working", c.working],
+    ["done", c.done],
+    ["running", c.running],
   ].filter(([, n]) => n > 0);
   bar.replaceChildren(
     ...(parts.length
-      ? parts.map(([st, n, icon]) =>
+      ? parts.map(([st, n]) =>
           h(
             "button",
             {
-              class: "agent-chip small " + st,
+              class: "agent-chip " + st,
               title: live
                 .filter((a) => a.state === st)
                 .map((a) => a.agent + " em " + (a.feature || a.folder))
                 .join("\n"),
               onclick: () => {
-                const a = live.find((x) => x.state === st);
-                const slot =
-                  a && document.querySelector('[data-agent-path="' + CSS.escape(a.path) + '"]');
-                slot?.closest(".worktree-card")?.scrollIntoView({ block: "center" });
+                const alvo = live.find(
+                  (x) => x.state === st && itensAtivos().some(({ wt }) => wt.path === x.path),
+                );
+                if (!alvo) return;
+                view = "cards";
+                $("#search").value = $("#repo-filter").value = "";
+                focar(alvo.path);
               },
             },
-            icon + " " + n + " " + AGENT_LABEL[st],
+            n + " " + AGENT_LABEL[st],
           ),
         )
-      : [h("span", { class: "muted" }, "Nenhum agente ativo")]),
+      : [h("span", {}, "Nenhum agente ativo")]),
   );
   bar.hidden = false;
+  // O palco só é redesenhado quando algum agente muda de estado; entre uma
+  // mudança e outra, o poll troca apenas os textos.
+  const sig = assinaturaAgentes();
+  if (view === "cards" && sig !== agentSig) renderFeatures();
+  agentSig = sig;
   for (const slot of document.querySelectorAll("[data-agent-path]")) {
     const path = slot.dataset.agentPath;
     const mine = live.filter((a) => a.path === path);
@@ -1889,10 +1944,8 @@ function paintAgents() {
     const nodes = mine.map(agentChip);
     if (n > 1) nodes.push(concurrentChip(n, mine));
     slot.replaceChildren(...nodes);
-    const card = slot.closest(".worktree-card");
-    card?.classList.toggle("agent-waiting", mine.some((a) => a.state === "waiting"));
-    card?.classList.toggle("agent-concurrent", n > 1);
   }
+  for (const el of document.querySelectorAll("[data-since]")) el.textContent = haQuanto(el.dataset.since);
   for (const btn of document.querySelectorAll("[data-resume-agent]")) paintResume(btn);
 }
 
@@ -1911,7 +1964,7 @@ function notifyTransitions() {
 
 async function pollAgents() {
   clearTimeout(agentTimer);
-  if (state?.demo) return;
+  if (state?.demo && agentsState.agents.length) return; // exemplo fixo: uma leitura basta
   if (!document.hidden) {
     try {
       agentsState = await getJSON("/api/agents");
@@ -1921,7 +1974,7 @@ async function pollAgents() {
       /* sem a barra o painel continua funcionando */
     }
   }
-  agentTimer = setTimeout(pollAgents, 3000);
+  if (!state?.demo) agentTimer = setTimeout(pollAgents, 3000);
 }
 
 function setupNotify() {
@@ -1929,8 +1982,8 @@ function setupNotify() {
   if (!window.Notification) return;
   const paint = () => {
     const on = localStorage.getItem("wt-notify") === "1" && Notification.permission === "granted";
-    b.textContent = on ? "🔔 Avisando" : "🔕 Avisar";
-    b.classList.toggle("on", on);
+    b.textContent = on ? "Avisando" : "Avisar";
+    b.setAttribute("aria-pressed", String(on));
   };
   b.hidden = false;
   b.addEventListener("click", async () => {

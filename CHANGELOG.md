@@ -4,6 +4,19 @@ Mudanças relevantes por versão. Formato baseado em [Keep a Changelog](https://
 versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em cada
 [release](https://github.com/lucasmoura333/worktree-app/releases).
 
+## [Não lançado]
+
+### Alterado
+- Layout novo do painel: uma worktree em foco e as outras numa fila por estado (pedem você,
+  em andamento, em dia). Diagnóstico virou tela própria e Atividade, uma barra fixa embaixo.
+  Os quatro modelos visuais viraram paletas da mesma tela, junto da nova "Palco".
+- "Terminal" abre direto mesmo com agente vivo na worktree; a confirmação continua ao abrir
+  outro agente.
+- A prévia (`-demo` e online) mostra agentes de exemplo.
+
+### Corrigido
+- Na prévia online, clicar numa nota abre o leitor em vez do link `obsidian://`.
+
 ## [0.4.0] - 2026-12-12
 
 Ciclo da v0.4.0: respostas a uma revisão externa (segurança, portabilidade,

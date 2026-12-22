@@ -93,10 +93,10 @@ function renderGraph(box, items) {
           opt.center
             ? [
                 h("button", { class: "icon-button", title: "Visão geral", "aria-label": "Visão geral", onclick: () => setGraphParams({ center: "" }, true) }, "←"),
-                h("strong", { title: opt.center }, "◎ " + label(opt.center)),
+                h("strong", { title: opt.center }, label(opt.center)),
                 h("button", { class: "graph-read", onclick: () => openDoc(opt.center) }, "Ler nota"),
               ]
-            : h("strong", {}, "Visão geral · " + plural(seeds.length, "worktree", "worktrees")),
+            : h("strong", {}, "Todas: " + plural(seeds.length, "worktree", "worktrees")),
         ),
         h(
           "div",

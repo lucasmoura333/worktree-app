@@ -66,7 +66,7 @@ const MD = (() => {
     img.decoding = "async";
     if (info && info.size) img.dataset.size = humanSize(info.size);
     const w = ctx.reader && ctx.reader.maxImageWidth;
-    if (w) img.style.maxWidth = w + "px";
+    if (w) img.style.maxWidth = "min(100%, " + w + "px)";
     return img;
   }
 

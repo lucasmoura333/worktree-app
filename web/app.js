@@ -1,26 +1,5 @@
 "use strict";
 
-const $ = (s, el = document) => el.querySelector(s);
-const PROPS = new Set(["checked", "value", "disabled", "selected", "hidden"]);
-
-// h monta elementos sempre por textContent/propriedades: nomes de branch e
-// caminhos nunca viram HTML.
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (PROPS.has(k)) el[k] = v;
-    else el.setAttribute(k, v === true ? "" : String(v));
-  }
-  for (const kid of kids.flat()) {
-    if (kid == null || kid === false) continue;
-    el.append(kid instanceof Node ? kid : String(kid));
-  }
-  return el;
-}
-
 const HEADERS = { "Content-Type": "application/json", "X-WT": "1" };
 
 async function getJSON(url) {
@@ -56,7 +35,7 @@ function logLine(ev) {
   const line = h(
     "div",
     { class: "l-" + (ev.level || "info") + cmd },
-    h("span", { class: "t" }, (ev.t || new Date().toLocaleTimeString()) + " "),
+    h("span", { class: "t" }, (ev.t || new Date().toLocaleTimeString("pt-BR")) + " "),
     ev.repo ? h("span", { class: "r" }, "[" + ev.repo + "] ") : null,
     ev.level === "done" ? (ev.ok ? "✔ " : "✖ ") : null,
     h("span", { class: "m" }, ev.msg),
@@ -80,6 +59,7 @@ function toggleLog(open) {
 function setBusy(v) {
   busy = v;
   document.body.classList.toggle("busy", v);
+  $("#log-broto").replaceChildren(...(v ? [UI.broto()] : []));
   updateCreate();
 }
 
@@ -135,17 +115,9 @@ async function refresh() {
     $("#updated").textContent = "Atualização falhou";
     if (!state)
       $("#features").replaceChildren(
-        h(
-          "div",
-          { class: "empty" },
-          h("h3", {}, "Não foi possível ler as worktrees."),
-          h(
-            "p",
-            {},
-            "Confira se o servidor está em execução e tente atualizar.",
-          ),
-          h("button", { onclick: refresh }, "Tentar novamente"),
-        ),
+        UI.estado("erro", ["O servidor", "não responde"], "Confira se o painel está rodando no terminal.", [
+          UI.botao("Tentar de novo", refresh, { tipo: "primary" }),
+        ]),
       );
     return;
   }
@@ -161,13 +133,6 @@ async function refresh() {
       hour: "2-digit",
       minute: "2-digit",
     });
-  $("#vault-status").textContent = state.demo
-    ? "Conexões de exemplo com o Obsidian."
-    : state.vaultError
-      ? "Vault: " + state.vaultError
-      : state.vault
-        ? "Conectado ao Obsidian, notas geradas em " + vaultScope() + "/worktrees/."
-        : "Vault não configurado. Defina vault.path no config.json para conectar.";
   if (state.vaultError && state.vaultError !== lastVaultError)
     logLine({ level: "error", msg: "Vault: " + state.vaultError });
   lastVaultError = state.vaultError || "";
@@ -182,7 +147,6 @@ async function refresh() {
 
   renderRepoRows();
   renderFeatures();
-  renderStale();
   schedulePlan();
   loadDiag();
 }
@@ -216,8 +180,11 @@ function fillDatalist(key) {
   );
 }
 
-function plural(n, one, many) {
-  return n + " " + (n === 1 ? one : many);
+// Cada repo é uma espécie, pela ordem do config.json.
+const ESPECIES = ["cedro", "olmo", "cipreste", "figueira", "abeto", "carvalho", "pinheiro"];
+function especie(key) {
+  const i = state ? state.repos.findIndex((r) => r.key === key) : 0;
+  return ESPECIES[Math.max(i, 0) % ESPECIES.length];
 }
 
 function repoDir(key) {
@@ -228,86 +195,96 @@ function repoDir(key) {
 // ---------- nova feature ----------
 
 function renderRepoRows() {
-  const tbody = $("#repo-rows");
-  tbody.replaceChildren();
-  for (const r of state.repos) {
-    const s =
-      sel[r.key] ||
-      (sel[r.key] = { checked: false, mode: "new", base: r.base, branch: "" });
-    const input = h("input", {
-      "aria-label": "Origem ou branch de " + r.dir,
-      name: "branch-" + r.key,
-      list: "dl-" + r.key,
-      spellcheck: "false",
-      autocomplete: "off",
-      value: s.mode === "new" ? s.base : s.branch,
-      placeholder: s.mode === "new" ? r.base : "branch local ou origin/…",
-      disabled: !s.checked,
-      oninput: (e) => {
-        if (s.mode === "new") s.base = e.target.value;
-        else s.branch = e.target.value;
-        schedulePlan();
-      },
-      onfocus: () => loadBranches(r.key),
-    });
-    const mode = h(
-      "select",
-      {
-        "aria-label": "Modo de " + r.dir,
-        name: "mode-" + r.key,
-        disabled: !s.checked,
+  const box = $("#repo-rows");
+  const tecla = document.activeElement?.dataset?.k;
+  box.replaceChildren(
+    ...state.repos.map((r) => {
+      const s = sel[r.key] || (sel[r.key] = { checked: false, mode: "new", base: r.base, branch: "" });
+      const novo = s.mode === "new";
+      const input = h("input", {
+        name: "branch-" + r.key,
+        "data-k": "branch-" + r.key,
+        list: "dl-" + r.key,
+        spellcheck: "false",
+        autocomplete: "off",
+        value: novo ? s.base : s.branch,
+        placeholder: novo ? r.base : "branch local ou origin/…",
+        oninput: (e) => {
+          if (novo) s.base = e.target.value;
+          else s.branch = e.target.value;
+          schedulePlan();
+        },
+        onfocus: () => loadBranches(r.key),
+      });
+      const mode = h(
+        "select",
+        {
+          name: "mode-" + r.key,
+          "data-k": "mode-" + r.key,
+          onchange: (e) => {
+            s.mode = e.target.value;
+            renderRepoRows();
+            schedulePlan();
+          },
+        },
+        h("option", { value: "new", selected: novo }, "Nova branch"),
+        h("option", { value: "existing", selected: !novo }, "Branch existente"),
+      );
+      const cb = h("input", {
+        type: "checkbox",
+        "data-k": "repo-" + r.key,
+        checked: s.checked,
+        disabled: !!r.error,
         onchange: (e) => {
-          s.mode = e.target.value;
+          s.checked = e.target.checked;
+          if (s.checked) loadBranches(r.key);
           renderRepoRows();
           schedulePlan();
         },
-      },
-      h(
-        "option",
-        { value: "new", selected: s.mode === "new" },
-        "nova branch a partir de",
-      ),
-      h(
-        "option",
-        { value: "existing", selected: s.mode === "existing" },
-        "branch existente",
-      ),
-    );
-    const cb = h("input", {
-      type: "checkbox",
-      "aria-label": "Selecionar " + r.dir,
-      checked: s.checked,
-      disabled: !!r.error,
-      onchange: (e) => {
-        s.checked = e.target.checked;
-        if (s.checked) loadBranches(r.key);
-        renderRepoRows();
-        schedulePlan();
-      },
-    });
-    tbody.append(
-      h(
-        "tr",
-        { class: s.checked ? "" : "off" },
-        h("td", {}, cb),
+      });
+      return h(
+        "div",
+        { class: "repo" },
         h(
-          "td",
-          {},
-          h("div", {}, h("strong", {}, r.dir)),
-          r.error
-            ? h("div", { class: "err" }, r.error)
-            : h(
-                "div",
-                { class: "muted mono" },
-                r.main + (r.mainBranch ? " · " + r.mainBranch : ""),
-              ),
+          "div",
+          { class: "repo-nome" },
+          UI.opcao(cb, h("b", {}, r.dir), h("span", { "data-plano": r.key }, r.error || "")),
+          UI.desenho(especie(r.key), { class: "ponta" }),
         ),
-        h("td", {}, mode),
-        h("td", {}, input, h("datalist", { id: "dl-" + r.key })),
-      ),
-    );
-    fillDatalist(r.key);
-  }
+        s.checked
+          ? h(
+              "div",
+              { class: "repo-campos" },
+              UI.campo("Modo", mode),
+              UI.campo(novo ? "Partir de" : "Branch", [input, h("datalist", { id: "dl-" + r.key })]),
+            )
+          : null,
+      );
+    }),
+  );
+  for (const r of state.repos) fillDatalist(r.key);
+  if (tecla) box.querySelector('[data-k="' + CSS.escape(tecla) + '"]')?.focus();
+  pintarCriacao();
+}
+
+// A cena da criação: uma árvore por repo marcado, com a porta no chão.
+function pintarCriacao() {
+  const nome = $("#feature").value.trim();
+  const marcados = state ? state.repos.filter((r) => sel[r.key]?.checked) : [];
+  $("#create-cena").replaceChildren(
+    h("div", { class: "nova-grade" }, Array.from({ length: 7 }, () => h("i"))),
+    h("p", {}, nome || "sua feature"),
+    h(
+      "div",
+      { class: "nova-mudas" },
+      marcados.length
+        ? marcados.map((r) => {
+            const it = lastPlan?.items.find((x) => x.repo === r.key);
+            return h("div", {}, UI.desenho(especie(r.key)), h("b", {}, r.dir), h("span", {}, it?.port ? "porta " + it.port : ""));
+          })
+        : h("div", {}, UI.desenho("bolotad"), h("b", {}, "Marque um repo"), h("span", {}, "Cada um vira uma árvore")),
+    ),
+  );
 }
 
 function buildReq() {
@@ -347,26 +324,18 @@ function schedulePlan() {
 
 async function runPlan() {
   if (state?.demo) {
-    $("#plan").replaceChildren(
-      h(
-        "p",
-        { class: "help" },
-        "Prévia visual: criação desativada. No modo normal, a prévia mostra pastas, branches e portas antes de criar.",
-      ),
-    );
+    $("#plan").replaceChildren(h("p", {}, "Prévia visual: criação desativada."));
+    pintarCriacao();
     return;
   }
   const req = buildReq();
   const box = $("#plan");
   if (!req.feature || !req.repos.length) {
     lastPlan = null;
-    box.replaceChildren(
-      h(
-        "p",
-        { class: "muted" },
-        "Dê um nome e marque ao menos um repo para ver a prévia.",
-      ),
-    );
+    for (const el of document.querySelectorAll("[data-plano]"))
+      if (!state.repos.find((r) => r.key === el.dataset.plano)?.error) el.replaceChildren();
+    box.replaceChildren(h("p", {}, "Dê um nome e marque ao menos um repo."));
+    pintarCriacao();
     updateCreate();
     return;
   }
@@ -377,7 +346,7 @@ async function runPlan() {
   } catch (e) {
     if (seq === planSeq) {
       lastPlan = null;
-      box.replaceChildren(h("p", { class: "err" }, e.message));
+      box.replaceChildren(UI.aviso(e.message));
       updateCreate();
     }
     return;
@@ -389,79 +358,24 @@ async function runPlan() {
 }
 
 function renderPlan(plan, req) {
-  const rows = plan.items.map((it) =>
-    h(
-      "tr",
-      {},
-      h("td", {}, repoDir(it.repo)),
-      h("td", { class: "mono" }, it.folder || ""),
-      h(
-        "td",
-        { class: "mono" },
-        it.branch || "",
-        it.newBranch && it.mode === "new"
-          ? h("span", { class: "muted" }, " (nova)")
-          : null,
-      ),
-      h(
-        "td",
-        { class: "mono muted" },
-        it.startPoint || (it.mode === "existing" ? "local" : ""),
-      ),
-      h("td", { class: "mono" }, it.port || ""),
-      h(
-        "td",
-        {},
-        it.problems.length
-          ? it.problems.map((p) => h("div", { class: "err" }, p))
-          : h("span", { class: "okc" }, "ok"),
-      ),
-    ),
-  );
-  const meta = h(
-    "div",
-    { class: "plan-meta muted" },
-    req.tasks
-      ? h(
-          "div",
-          {},
-          "tasks: ",
-          h("span", { class: "mono" }, plan.tasksDir),
-          plan.tasksExists ? " (já existe, mantida)" : " (nova)",
-        )
-      : null,
-    req.workspace
-      ? h(
-          "div",
-          {},
-          "workspace: ",
-          h("span", { class: "mono" }, plan.workspace),
-          plan.workspaceExists
-            ? h("span", { class: "warnc" }, " (já existe, não será alterado)")
-            : " (novo)",
-        )
-      : null,
-    plan.problems.map((p) => h("div", { class: "err" }, p)),
-  );
+  for (const it of plan.items) {
+    const partes = ["Pasta " + (it.folder || "?"), it.branch ? "branch " + it.branch : "", it.port ? "porta " + it.port : ""];
+    $('[data-plano="' + CSS.escape(it.repo) + '"]')?.replaceChildren(
+      partes.filter(Boolean).join(", "),
+      ...it.problems.map((p) => UI.aviso(p)),
+    );
+  }
+  const novas = plan.items.filter((it) => it.newBranch).length;
+  const linhas = [
+    plural(plan.items.length, "pasta", "pastas") + (novas ? " e " + plural(novas, "branch nova", "branches novas") : ""),
+    req.tasks ? plan.tasksDir + (plan.tasksExists ? " já existe e fica como está" : " será criada") : null,
+    req.workspace ? plan.workspace + (plan.workspaceExists ? " já existe e fica como está" : " será criado") : null,
+  ].filter(Boolean);
   $("#plan").replaceChildren(
-    h(
-      "table",
-      { class: "grid" },
-      h(
-        "thead",
-        {},
-        h(
-          "tr",
-          {},
-          ["Repo", "Pasta", "Branch", "Origem", "Porta", "Status"].map((t) =>
-            h("th", {}, t),
-          ),
-        ),
-      ),
-      h("tbody", {}, rows),
-    ),
-    meta,
+    h("p", {}, linhas.flatMap((l, i) => (i ? [h("br"), l] : [l]))),
+    ...plan.problems.map((p) => UI.aviso(p)),
   );
+  pintarCriacao();
 }
 
 function updateCreate() {
@@ -481,8 +395,6 @@ async function create() {
 
 // ---------- features ----------
 
-// Palco: uma worktree em foco e as outras na fila, por estado. A remoção
-// continua valendo para a feature inteira.
 const VIEWS = ["cards", "map", "archived", "diag"];
 const viewFrom = (p) =>
   VIEWS.includes(p.get("view")) ? p.get("view") : location.hash === "#diagnostico" ? "diag" : "cards";
@@ -533,9 +445,11 @@ function updatedLabel(value) {
       })
     : "Estado desta leitura";
 }
-// ---------- palco ----------
+// ---------- worktrees ----------
 
-let foco = null; // chave da worktree escolhida; null segue a primeira da fila
+// Visão geral: um quadro por worktree, em grupos por estado. Abrir um quadro
+// põe a worktree no palco, com as outras na fila ao lado.
+let foco = new URLSearchParams(location.search).get("wt"); // null: visão geral
 let maisAberto = false;
 
 const chaveDe = (wt) => wt.path || wt.repo + "/" + wt.feature;
@@ -565,16 +479,18 @@ const GRUPOS = [
   ["voce", (n) => (n === 1 ? "1 pede você" : n + " pedem você")],
   ["anda", (n) => n + " em andamento"],
   ["dia", (n) => n + " em dia"],
-  ["removida", (n) => plural(n, "removida", "removidas")],
+  ["fim", (n) => plural(n, "removida", "removidas")],
 ];
 
 const lista = (nomes) =>
   nomes.length > 2 ? nomes.slice(0, 2).join(", ") + " e mais " + (nomes.length - 2) : nomes.join(" e ");
 
-// situacao resume a worktree num grupo da fila, numa frase e na ação que
-// resolve. Vale a primeira que casar: o que trava vem antes do que anda.
+const DIAS_PARADA = 14;
+
+// situacao resume a worktree num grupo, numa frase e na ação que resolve. Vale a
+// primeira que casar: o que trava vem antes do que anda.
 function situacao(wt, removida) {
-  if (removida) return { grupo: "removida", texto: "Removida, histórico preservado" };
+  if (removida) return { grupo: "fim", texto: "Removida, histórico preservado" };
   const vivos = liveAgentsIn(wt.path);
   const agente = (st) => vivos.find((a) => a.state === st);
   const code = { rotulo: "Abrir no Code", id: "code", run: () => openPath(wt.path, "editor") };
@@ -590,89 +506,52 @@ function situacao(wt, removida) {
   let a;
   if (wt.error) return { grupo: "voce", texto: "Não deu para ler o estado", acao: code };
   if ((a = agente("waiting")))
-    return { grupo: "voce", texto: a.agent + " espera você", since: a.since, acao: terminal };
+    return { grupo: "voce", texto: a.agent + " espera você", since: a.since, agente: a, acao: terminal };
   if (liveCount(wt.path) > 1)
-    return { grupo: "voce", texto: liveCount(wt.path) + " agentes na mesma pasta", acao: terminal };
+    return { grupo: "voce", texto: liveCount(wt.path) + " agentes na mesma pasta", agente: vivos[0], acao: terminal };
   if ((a = agente("working")))
-    return { grupo: "anda", texto: a.agent + " trabalhando", since: a.since, acao: terminal };
+    return { grupo: "anda", texto: a.agent + " trabalhando", since: a.since, agente: a, acao: terminal };
   if ((a = agente("running")))
-    return { grupo: "anda", texto: a.agent + " ativo, sem hook", acao: terminal };
+    return { grupo: "anda", texto: a.agent + " ativo, sem hook", agente: a, acao: terminal };
+  a = agente("done");
   if (wt.missingFiles.length)
     return {
       grupo: "voce",
       texto: (wt.missingFiles.length === 1 ? "Falta " : "Faltam ") + lista(wt.missingFiles),
-      acao: preparar("Copiar arquivos locais", false),
+      agente: a,
+      acao: preparar("Copiar " + (wt.missingFiles.length === 1 ? wt.missingFiles[0] : "arquivos locais"), false),
     };
   if (wt.missingDeps.length)
     return {
       grupo: "voce",
       texto: (wt.missingDeps.length === 1 ? "Falta instalar " : "Faltam instalar ") + lista(wt.missingDeps),
+      agente: a,
       acao: preparar("Instalar dependências", true),
     };
   if (wt.unpushed > 0)
-    return { grupo: "voce", texto: plural(wt.unpushed, "commit", "commits") + " fora do remoto", acao: comparar };
-  if (wt.unpushed < 0)
-    return { grupo: "voce", texto: "Não deu para conferir os commits", acao: code };
+    return { grupo: "voce", conta: "commits", texto: plural(wt.unpushed, "commit", "commits") + " só nesta máquina", agente: a, acao: comparar };
+  if (wt.unpushed < 0) return { grupo: "voce", texto: "Não deu para conferir os commits", agente: a, acao: code };
   if (wt.dirty > 0)
-    return { grupo: "anda", texto: plural(wt.dirty, "alteração", "alterações") + " sem commit", acao: code };
-  a = agente("done");
-  return { grupo: "dia", texto: a ? "Em dia, " + a.agent + " concluiu" : "Em dia", acao: code };
+    return { grupo: "anda", conta: "alteracoes", texto: plural(wt.dirty, "alteração", "alterações") + " sem commit", agente: a, acao: code };
+  if (a) return { grupo: "dia", texto: a.agent + " concluiu", agente: a, acao: code };
+  const dias = wt.touchedAt ? Math.floor((Date.now() - new Date(wt.touchedAt)) / 864e5) : 0;
+  if (dias > DIAS_PARADA) return { grupo: "dia", texto: "Parada há " + dias + " dias", parada: true, acao: code };
+  return { grupo: "dia", texto: "Em dia", acao: code };
 }
+
+const trabalha = (a) => a.state === "working" || a.state === "running";
 
 function fraseDe(s) {
   return [s.texto, s.since ? [" ", h("span", { "data-since": s.since }, haQuanto(s.since))] : null].flat();
 }
 
-// O nome vira cartaz: quebra nos separadores, em até três linhas parecidas.
-function linhasDoNome(nome) {
-  const partes = nome.split(/[-_/\s]+/).filter(Boolean);
-  while (partes.length > 3) {
-    let menor = 0;
-    for (let i = 1; i < partes.length - 1; i++)
-      if ((partes[i] + partes[i + 1]).length < (partes[menor] + partes[menor + 1]).length) menor = i;
-    partes.splice(menor, 2, partes[menor] + "-" + partes[menor + 1]);
-  }
-  return partes.length ? partes : [nome];
-}
-
-function galho() {
-  return svg(
-    "svg",
-    { class: "galho", viewBox: "0 0 1000 160", preserveAspectRatio: "xMaxYMid slice", "aria-hidden": "true" },
-    [
-      "M1000 84 C860 62 720 100 560 90 C420 82 240 108 0 88 C240 118 420 98 560 112 C720 128 860 104 1000 150 Z",
-      "M700 100 C672 66 640 58 612 22 C650 46 700 54 734 100 Z M430 96 C400 122 360 122 330 154 C346 116 380 104 404 92 Z M890 88 C880 50 900 34 896 4 C920 34 912 60 926 92 Z M240 102 C214 84 190 84 168 60 C200 72 236 78 262 100 Z",
-      "M612 22 C590 20 578 8 574 -4 C594 -4 610 6 612 22 Z M330 154 C312 158 296 152 286 142 C304 136 322 140 330 154 Z M168 60 C150 62 134 54 126 42 C146 38 162 46 168 60 Z M660 62 C640 66 622 60 612 48 C632 44 652 48 660 62 Z M200 78 C186 90 168 92 154 86 C166 74 184 70 200 78 Z",
-    ].map((d) => svg("path", { d })),
-  );
-}
-
-// Um pássaro por agente em foco: pousado espera ou terminou, voando trabalha.
-function passaro(voando) {
-  return voando
-    ? svg(
-        "svg",
-        { class: "passaro voa", viewBox: "0 0 240 150", "aria-hidden": "true" },
-        svg("path", { d: "M4 80 L34 68 C58 58 90 60 142 70 C172 76 200 82 238 74 L208 90 L232 104 C190 106 150 100 120 94 C84 96 50 90 4 80 Z" }),
-        svg("path", { class: "asa", d: "M84 72 C98 40 132 12 190 0 C166 30 152 52 148 78 Z" }),
-        svg("path", { class: "asa", d: "M96 74 C96 46 104 26 126 6 C124 34 128 52 140 78 Z" }),
-      )
-    : svg(
-        "svg",
-        { class: "passaro", viewBox: "0 0 200 180", "aria-hidden": "true" },
-        svg("path", { d: "M14 64 L42 52 C48 34 72 30 86 47 C98 62 124 78 144 104 L198 166 L182 171 L138 146 C120 158 84 156 66 132 C54 116 50 92 48 74 Z" }),
-        svg("path", { class: "pernas", d: "M94 148 L88 180 M112 150 L108 180" }),
-        svg("circle", { class: "olho", cx: 60, cy: 54, r: 4 }),
-      );
-}
-
 function detalhes(wt, f) {
   const out = [];
   if (wt.error) out.push(wt.error);
-  const git = [wt.dirty > 0 ? plural(wt.dirty, "alteração", "alterações") : "Sem alterações"];
+  const git = [wt.dirty > 0 ? plural(wt.dirty, "alteração", "alterações") + " sem commit" : "Sem alterações"];
   if (wt.ahead) git.push(plural(wt.ahead, "commit", "commits") + " à frente");
   if (wt.behind) git.push(plural(wt.behind, "commit", "commits") + " atrás");
-  if (wt.unpushed > 0) git.push(wt.unpushed + " fora do remoto");
+  if (wt.unpushed > 0) git.push(wt.unpushed + " só nesta máquina");
   if (!wt.upstream) git.push("sem upstream");
   if (!wt.error) out.push(git.join(", "));
   if (wt.missingFiles.length) out.push("Arquivos que faltam: " + wt.missingFiles.join(", "));
@@ -682,9 +561,9 @@ function detalhes(wt, f) {
   return out;
 }
 
+const botaoAcao = (id, rotulo, run, attrs = {}) => UI.botao(rotulo, run, { "data-k": "acao-" + id, ...attrs });
+
 function acoesDe(wt, f, s) {
-  const b = (id, rotulo, run, attrs = {}) =>
-    h("button", { "data-k": "acao-" + id, onclick: run, ...attrs }, rotulo);
   const act = { class: "act" };
   const principal = s.acao;
   const visiveis = [
@@ -705,67 +584,68 @@ function acoesDe(wt, f, s) {
     ["snapshots", "Ver snapshots", () => openSnapshots(wt)],
     ["conexoes", "Editar conexões", () => editConnections(wt), { disabled: !state.vault || !!state.vaultError }],
   ];
-  const botoes = (l) => l.filter((x) => x && x[0] !== principal.id).map((x) => b(...x));
+  const botoes = (l) => l.filter((x) => x && x[0] !== principal.id).map((x) => botaoAcao(...x));
   const agentes = state.terminal
     ? (state.agentNames || []).flatMap((ag) => [
-        b("novo-" + ag, "Abrir " + ag, () => launchTerminal(wt.path, ag, false)),
+        botaoAcao("novo-" + ag, "Abrir " + ag, () => launchTerminal(wt.path, ag, false)),
         paintResume(
-          b("retomar-" + ag, "Retomar " + ag, () => launchTerminal(wt.path, ag, true), {
+          botaoAcao("retomar-" + ag, "Retomar " + ag, () => launchTerminal(wt.path, ag, true), {
             "data-resume-path": wt.path,
             "data-resume-agent": ag,
           }),
         ),
       ])
     : [];
-  return h(
-    "div",
-    { class: "acoes" },
-    b("principal", principal.rotulo, principal.run, { class: "primary" + (principal.livre ? "" : " act") }),
-    botoes(visiveis),
-    h(
-      "details",
-      { open: maisAberto, ontoggle: (e) => (maisAberto = e.target.open) },
-      h("summary", { "data-k": "mais" }, "Mais"),
-      h(
-        "div",
-        { class: "acoes" },
-        botoes(mais),
-        agentes,
-        b("remover", "Remover feature", () => openRemove(f), { class: "danger act" }),
-      ),
+  return [
+    UI.acoes(
+      botaoAcao("principal", principal.rotulo, principal.run, { tipo: "primary", class: principal.livre ? "" : "act" }),
+      botoes(visiveis),
     ),
-  );
+    UI.dobra("Mais", UI.acoes(botoes(mais), agentes, botaoAcao("remover", "Remover feature", () => openRemove(f), act)), {
+      chave: "mais",
+      open: maisAberto,
+      ontoggle: (e) => (maisAberto = e.target.open),
+    }),
+  ];
 }
 
-function palco({ wt, f, s }, corte) {
-  const removida = s.grupo === "removida";
+// A árvore do palco repete o estado: galho seco pede você, copa rala anda, copa
+// da espécie do repo está em dia e toco acabou.
+function arvoreDe({ wt, s }) {
+  const arvore =
+    s.grupo === "voce" ? UI.desenho("seca") : s.grupo === "anda" ? UI.desenho("rala") : s.grupo === "fim" ? UI.toco() : UI.desenho(especie(wt.repo));
+  return [arvore, s.agente ? UI.bicho(s.agente.agent, trabalha(s.agente)) : null];
+}
+
+function branchOrfa(wt) {
+  const c = diagReport?.checks?.find((x) => x.id === "branches");
+  return !!wt.branch && !!c && (c.items || []).some((it) => it.repo === wt.repo && it.branch === wt.branch);
+}
+
+function palcoDe(x, corte) {
+  const { wt, f, s } = x;
+  const removida = s.grupo === "fim";
   const c = wt.connection || {};
   const nome = wt.feature || f.name;
-  const linhas = linhasDoNome(nome);
-  const vivos = removida ? [] : liveAgentsIn(wt.path);
-  const ave = ["waiting", "working", "running", "done"].map((st) => vivos.find((a) => a.state === st)).find(Boolean);
-  const el = h(
-    "section",
-    { id: "foco", class: "palco g-" + s.grupo + (corte ? " corte" : ""), "aria-label": "Em foco: " + nome },
-    h(
-      "div",
-      { class: "cartaz" },
-      h("h1", { "aria-label": nome }, linhas.map((l) => h("span", { "aria-hidden": "true" }, h("i", {}, l)))),
-      h("div", { class: "cena" }, galho(), ave ? passaro(ave.state === "working" || ave.state === "running") : null),
-    ),
-    h(
-      "div",
-      { class: "ficha" },
-      h("p", { class: "frase" }, fraseDe(s)),
-      removida
-        ? h("p", { class: "fatos" }, "Commit preservado: " + wt.head, h("br"), "Última leitura: " + updatedLabel(c.updatedAt))
-        : h("p", { class: "fatos" }, detalhes(wt, f).flatMap((d, i) => (i ? [h("br"), d] : [d]))),
+  return UI.palco({
+    id: "foco",
+    tom: s.grupo,
+    rotulo: "Em foco: " + nome,
+    corte,
+    titulo: UI.cartaz(nome, { porte: "grande" }),
+    arvore: arvoreDe(x),
+    corpo: [
+      h("p", { class: s.since ? "frase vivo" : "frase" }, fraseDe(s)),
       h(
         "p",
-        { class: "fatos" },
-        wt.repoDir + (wt.port ? ", porta " + wt.port : ""),
-        h("br"),
-        wt.branch ? "Branch " + wt.branch : "Sem branch, em " + wt.head,
+        { class: "texto" },
+        (removida
+          ? ["Commit preservado: " + wt.head, "Última leitura: " + updatedLabel(c.updatedAt), branchOrfa(wt) ? "A branch " + wt.branch + " ficou no repo" : null]
+          : [...detalhes(wt, f), wt.branch ? "Branch " + wt.branch : "Sem branch, em " + wt.head]
+        )
+          .concat(wt.repoDir + (wt.port ? ", porta " + wt.port : ""))
+          .filter(Boolean)
+          .flatMap((d, i) => (i ? [h("br"), d] : [d])),
       ),
       h(
         "p",
@@ -773,92 +653,226 @@ function palco({ wt, f, s }, corte) {
         docLink(c.front, c.front ? "Frente " + noteLabel(c.front) : null),
         docLink(c.lastSavepoint, c.lastSavepoint ? "Savepoint " + noteLabel(c.lastSavepoint) : null),
         docLink(c.note, "Nota da worktree"),
-        removida ? null : h("span", { class: "agent-slot", "data-agent-path": wt.path }),
       ),
+      removida ? null : h("p", { class: "agent-slot", "data-agent-path": wt.path }),
       removida
-        ? h(
-            "div",
-            { class: "acoes" },
-            h(
-              "button",
-              { "data-k": "acao-conexoes", disabled: !state.vault || !!state.vaultError, onclick: () => editConnections(wt) },
-              "Editar conexões",
-            ),
-          )
+        ? UI.acoes(botaoAcao("conexoes", "Editar conexões", () => editConnections(wt), { disabled: !state.vault || !!state.vaultError }))
         : acoesDe(wt, f, s),
-    ),
-  );
-  el.style.setProperty("--letras", Math.max(5, ...linhas.map((l) => l.length)));
-  el.style.setProperty("--linhas", linhas.length);
-  return el;
+    ],
+  });
 }
 
-function fila(itens, atual) {
+function filaDe(itens, atual) {
   const nomes = itens.map(({ wt, f }) => wt.feature || f.name);
+  return [
+    view === "cards" ? h("div", { "data-tom": "preto" }, UI.botao("Todas em quadros", () => focar(null), { "data-k": "todas" })) : null,
+    ...GRUPOS.map(([tom, titulo]) => {
+      const meus = itens.filter((x) => x.s.grupo === tom);
+      if (!meus.length) return null;
+      return UI.grupo({
+        tom,
+        titulo: titulo(meus.length),
+        itens: meus.map((x) => {
+          const nome = x.wt.feature || x.f.name;
+          const repetido = nomes.filter((n) => n === nome).length > 1;
+          return UI.linha({
+            nome,
+            ponta: tom === "fim" ? "toco" : especie(x.wt.repo),
+            texto: tom === "fim" ? x.wt.repoDir : [repetido ? x.wt.repoDir + ": " : null, fraseDe(x.s)].flat(),
+            vivo: !!x.s.since,
+            chave: "fila-" + chaveDe(x.wt),
+            atual: x === atual,
+            onclick: () => focar(chaveDe(x.wt)),
+          });
+        }),
+      });
+    }),
+  ];
+}
+
+// Valores vizinhos nunca se repetem: é o que separa um quadro do outro.
+const VALORES = { voce: [1, 2, 1], anda: [1, 2], dia: [3, 1, 2, 4] };
+const PORTE = { voce: "alto", anda: "medio", dia: "" };
+const POR_FILA = { voce: 3, anda: 2, dia: 4 };
+
+function quadroDe(x, i) {
+  const { wt, f, s } = x;
+  const nome = wt.feature || f.name;
+  const tom = s.grupo;
+  const fatos = [
+    wt.dirty > 0 && s.conta !== "alteracoes" ? plural(wt.dirty, "alteração", "alterações") + " sem commit" : null,
+    wt.unpushed > 0 && s.conta !== "commits" ? plural(wt.unpushed, "commit", "commits") + " só nesta máquina" : null,
+    wt.behind ? plural(wt.behind, "commit", "commits") + " atrás" : null,
+    wt.repoDir + (wt.port ? ", porta " + wt.port : ""),
+  ].filter(Boolean);
+  const segundo =
+    s.acao.id === "code"
+      ? null
+      : s.acao.id === "terminal" && tom === "voce"
+        ? ["comparar", "Comparar", () => openDiff(wt)]
+        : ["code", "Code", () => openPath(wt.path, "editor"), { class: "act" }];
+  const b = (id, rotulo, run, attrs) => UI.botao(rotulo, run, { "data-k": "q-" + chaveDe(wt) + "-" + id, ...attrs });
+  const voa = s.agente && trabalha(s.agente);
+  let arte;
+  if (tom === "dia") {
+    const ave = s.agente ? UI.bicho(s.agente.agent, false, "topo-arvore") : null;
+    arte = [
+      UI.desenho(especie(wt.repo), { class: "especie" + (ave ? " baixa" : ""), ajuste: "xMaxYMax meet" }),
+      ave,
+      s.parada ? [UI.desenho("teia", { class: "teia" }), h("div", { class: "fio", "aria-hidden": "true" }, UI.desenho("aranha"))] : null,
+    ];
+  } else {
+    // No máximo três bichos: com agente, alterações e commits, o caracol sai.
+    const cheio = !!s.agente && wt.dirty > 0 && wt.unpushed > 0;
+    arte = [
+      UI.ramo({
+        estado: tom,
+        semente: chaveDe(wt),
+        formigas: wt.dirty,
+        frutos: Math.max(wt.unpushed, 0),
+        caracol: wt.behind > 0 && !cheio,
+        pousado: s.agente && !voa ? s.agente.agent : null,
+      }),
+      voa ? UI.bicho(s.agente.agent, true) : null,
+    ];
+  }
+  return UI.quadro({
+    tom,
+    valor: VALORES[tom][i % VALORES[tom].length],
+    porte: PORTE[tom],
+    nome,
+    frase: fraseDe(s),
+    vivo: !!s.since,
+    fatos: fatos.slice(0, 2),
+    chave: "abrir-" + chaveDe(wt),
+    onclick: () => focar(chaveDe(wt)),
+    arte,
+    botoes: [
+      b("principal", s.acao.id === "code" ? "Code" : s.acao.rotulo, s.acao.run, {
+        tipo: tom === "dia" ? "" : "primary",
+        class: s.acao.livre ? "" : "act",
+      }),
+      segundo ? b(...segundo) : null,
+    ],
+  });
+}
+
+// Faixa de cima: a mesma árvore atravessa os três estados, com os agentes nela.
+function copa(porGrupo) {
+  const partes = porGrupo.map(([tom, titulo, itens]) => ({
+    tom,
+    texto: titulo(itens.length),
+    peso: tom === "dia" ? 3.4 : 3,
+    aves: itens.map((x) => x.s.agente).filter((a) => a && tom !== "dia"),
+  }));
+  const andaI = partes.findIndex((p) => p.tom === "anda");
+  if (andaI >= 0) partes.splice(andaI + 1, 0, { tom: "anda", valor: 3, peso: 1.2, aves: [] });
+  if (!partes.some((p) => p.tom === "dia")) partes.push({ tom: "dia", peso: 3.4, aves: [] });
+  const total = partes.reduce((n, p) => n + p.peso, 0);
+  const aves = [];
+  let antes = 0;
+  for (const p of partes) {
+    p.aves.slice(0, 2).forEach((a, i) => {
+      const voa = trabalha(a);
+      const el = UI.bicho(a.agent, voa, i ? "segunda" : "");
+      el.style.setProperty("--x", ((antes + p.peso * (i ? 0.62 : voa ? 0.2 : 0.46)) / total) * 100 + "%");
+      aves.push(el);
+    });
+    antes += p.peso;
+  }
   return h(
     "div",
-    { class: "fila" },
-    GRUPOS.map(([g, titulo]) => {
-      const meus = itens.filter((x) => x.s.grupo === g);
-      if (!meus.length) return null;
-      return h(
-        "section",
-        { class: "g-" + g },
-        h("h2", {}, titulo(meus.length)),
-        h(
-          "ul",
-          {},
-          meus.map((x) => {
-            const nome = x.wt.feature || x.f.name;
-            const repetido = nomes.filter((n) => n === nome).length > 1;
-            return h(
-              "li",
-              {},
-              h(
-                "button",
-                {
-                  "data-k": "fila-" + chaveDe(x.wt),
-                  "aria-pressed": String(x === atual),
-                  onclick: () => focar(chaveDe(x.wt)),
-                },
-                h("b", {}, nome),
-                h("span", {}, g === "removida" ? x.wt.repoDir : [repetido ? x.wt.repoDir + ": " : null, fraseDe(x.s)].flat()),
-              ),
-            );
-          }),
-        ),
-      );
+    { class: "copa" },
+    partes.map((p) => {
+      const el = p.texto
+        ? h(
+            "button",
+            {
+              type: "button",
+              "data-tom": p.tom,
+              "data-valor": p.tom === "anda" ? 2 : null,
+              "data-k": "copa-" + p.tom,
+              onclick: () => $("#g-" + p.tom).scrollIntoView({ block: "start", behavior: "smooth" }),
+            },
+            p.texto,
+          )
+        : h("div", { class: "so-largo", "data-tom": p.tom, "data-valor": p.valor });
+      el.style.setProperty("flex-grow", p.peso);
+      return el;
     }),
+    h(
+      "div",
+      { class: "copa-arte", "aria-hidden": "true" },
+      UI.desenho("figueira"),
+      svg(
+        "svg",
+        { viewBox: "0 0 1400 214", preserveAspectRatio: "none", class: "copa-galho" },
+        svg("path", { d: MADEIRA.galhada([1180, 196], [20, 128], { w1: 42, w2: 5, curva: 0.07, s: 21, ramos: 6, porte: 0.34 }).d }),
+      ),
+      aves,
+    ),
+  );
+}
+
+function visaoGeral(itens) {
+  const porGrupo = GRUPOS.map(([tom, titulo]) => [tom, titulo, itens.filter((x) => x.s.grupo === tom)]).filter(([, , l]) => l.length);
+  return h(
+    "div",
+    { class: "geral" },
+    copa(porGrupo),
+    porGrupo.map(([tom, titulo, meus]) => [
+      UI.viga(tom, { w1: tom === "dia" ? 34 : 44, w2: 10, brotos: 5 }),
+      h(
+        "section",
+        { id: "g-" + tom, class: "quadros", "aria-label": titulo(meus.length) },
+        h("h2", { class: "sr-only" }, titulo(meus.length)),
+        UI.quadros(meus.map(quadroDe), POR_FILA[tom], tom),
+      ),
+    ]),
   );
 }
 
 function focar(chave) {
-  const mudou = chave !== $("#foco")?.dataset.chave;
+  const mudou = chave !== foco, antes = foco;
   foco = chave;
   if (mudou) maisAberto = false;
+  saveFilters(mudou);
+  renderFeatures(mudou && !!chave);
+  // Quem abriu um quadro lá embaixo começa a ler do começo.
+  if (mudou) {
+    window.scrollTo({ top: 0 });
+    // O botão usado sumiu com a troca: o teclado segue para o quadro aberto e, na volta, para o quadro de onde saiu.
+    const destino = chave ? $("#foco") : document.querySelector('[data-k="' + CSS.escape("abrir-" + antes) + '"]');
+    if (document.activeElement === document.body) destino?.focus({ preventScroll: !!chave });
+  }
+  else $("#foco")?.scrollIntoView({ block: "nearest" });
+}
+
+function limparFiltros() {
+  $("#search").value = $("#repo-filter").value = "";
   saveFilters();
-  renderFeatures(mudou);
-  // Empilhado (tela estreita), o palco fica acima da fila: volta até ele.
-  const el = $("#foco");
-  if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
+  renderFeatures();
 }
 
 function vazio(query, repo) {
-  const filtrado = query || repo;
-  const [titulo, texto] = filtrado
-    ? ["Nenhuma worktree encontrada", "Ajuste a busca ou o filtro de repo."]
-    : view === "archived"
-      ? ["Nenhuma worktree removida", "As notas das worktrees removidas ficam no Vault e aparecem aqui."]
-      : ["Nenhuma worktree ainda", "Crie a primeira para trabalhar numa tarefa sem misturar com as outras."];
-  return h(
-    "div",
-    { class: "empty" },
-    h("h1", {}, titulo),
-    h("p", {}, texto),
-    !filtrado && view !== "archived"
-      ? h("button", { class: "primary", onclick: openCreate }, "Nova worktree")
-      : null,
-  );
+  if (query || repo)
+    return UI.estado("busca", ["Nada com", query ? "esse nome" : "esse filtro"], "Procurei em nome, branch, frente e savepoint.", [
+      UI.botao("Limpar busca", limparFiltros, { tipo: "primary" }),
+    ]);
+  if (view === "archived")
+    return UI.estado("removido", ["Nada", "removido"], "O que você remover aparece aqui, com o commit preservado.", [
+      UI.botao("Ver worktrees", () => irPara("cards")),
+    ]);
+  return UI.estado("vazio", ["Nenhuma", "worktree ainda"], "Crie a primeira para separar uma tarefa das outras.", [
+    UI.botao("Nova worktree", openCreate, { tipo: "primary" }),
+  ]);
+}
+
+function irPara(nova) {
+  view = nova;
+  foco = null;
+  saveFilters(true);
+  renderFeatures();
 }
 
 function renderFeatures(corte = false) {
@@ -869,7 +883,11 @@ function renderFeatures(corte = false) {
   const box = $("#features");
   box.hidden = view === "diag";
   $("#diagnostico").hidden = view !== "diag";
-  if (!state || view === "diag") return;
+  if (!state) return;
+  if (view === "diag") {
+    renderDiag();
+    return;
+  }
   const query = $("#search").value.trim().toLocaleLowerCase("pt-BR");
   const repo = $("#repo-filter").value;
   const removidas = view === "archived";
@@ -885,7 +903,7 @@ function renderFeatures(corte = false) {
         .toLocaleLowerCase("pt-BR")
         .includes(query),
   );
-  // Mapa: grafo local das notas (graph.js). Com ?center= não depende do filtro.
+  // Mapa: bosque das notas (graph.js). Com ?center= não depende do filtro.
   if (view === "map") {
     renderGraph(box, items);
     return;
@@ -896,24 +914,22 @@ function renderFeatures(corte = false) {
   }
   for (const x of items) x.s = situacao(x.wt, removidas);
   const ordem = GRUPOS.flatMap(([g]) => items.filter((x) => x.s.grupo === g));
-  const atual = ordem.find((x) => chaveDe(x.wt) === foco) || ordem[0];
+  const atual = ordem.find((x) => chaveDe(x.wt) === foco) || (removidas ? ordem[0] : null);
   const tecla = document.activeElement?.dataset?.k;
-  const el = palco(atual, corte);
-  el.dataset.chave = chaveDe(atual.wt);
-  box.replaceChildren(h("div", { class: "palco-fila" }, el, fila(ordem, atual)));
-  for (const slot of box.querySelectorAll("[data-agent-path]")) {
-    const n = liveCount(slot.dataset.agentPath);
-    const mine = liveAgentsIn(slot.dataset.agentPath);
-    slot.replaceChildren(...mine.map(agentChip), ...(n > 1 ? [concurrentChip(n, mine)] : []));
-  }
+  box.replaceChildren(atual ? UI.tela(palcoDe(atual, corte), filaDe(ordem, atual)) : visaoGeral(ordem));
+  for (const slot of box.querySelectorAll("[data-agent-path]")) pintarAgentes(slot);
   // Redesenhar não pode tirar o teclado de onde estava.
   if (tecla) box.querySelector('[data-k="' + CSS.escape(tecla) + '"]')?.focus({ preventScroll: true });
 }
 
 function openCreate() {
-  $("#create-dlg").showModal();
+  const dlg = $("#create-dlg");
+  UI.fecharFora(dlg);
+  if (state) renderRepoRows();
+  dlg.showModal();
   $("#feature").focus();
 }
+
 function editConnections(wt) {
   if (state?.demo) {
     logLine({
@@ -938,7 +954,7 @@ function editConnections(wt) {
     spellcheck: "false",
     placeholder: vaultScope() + "/docs/savepoints/2026-11-10-…",
   });
-  const error = h("p", { class: "err", role: "status" });
+  const error = h("div", { role: "status" });
   const save = h(
     "button",
     {
@@ -955,7 +971,7 @@ function editConnections(wt) {
           dlg.close();
           await refresh();
         } catch (e) {
-          error.textContent = e.message;
+          error.replaceChildren(UI.aviso(e.message));
         } finally {
           save.disabled = false;
         }
@@ -963,61 +979,17 @@ function editConnections(wt) {
     },
     "Salvar conexões",
   );
-  dlg.replaceChildren(
-    h("h3", {}, "Conectar " + wt.feature),
-    h(
-      "p",
-      { class: "help" },
-      "Cole o caminho da nota ou um [[wikilink]]. As conexões são salvas nas propriedades da nota gerada. Kanban, diário e savepoint continuam com seu próprio conteúdo.",
-    ),
-    h("label", { class: "field" }, "Frente / Kanban", front),
-    h("label", { class: "field" }, "Último savepoint", savepoint),
-    error,
-    h(
-      "div",
-      { class: "row end" },
-      h("button", { onclick: () => dlg.close() }, "Cancelar"),
-      save,
-    ),
-  );
-  dlg.showModal();
-}
-
-function renderStale() {
-  const card = $("#stale-card");
-  card.hidden = !state.stale.length;
-  const byRepo = {};
-  for (const wt of state.stale)
-    (byRepo[wt.repo] = byRepo[wt.repo] || []).push(wt);
-  $("#stale").replaceChildren(
-    ...Object.entries(byRepo).map(([repo, list]) =>
-      h(
-        "div",
-        { class: "feature" },
-        h(
-          "div",
-          { class: "fhead" },
-          h("h3", {}, repoDir(repo)),
-          h("div", { class: "spacer" }),
-          h(
-            "button",
-            {
-              class: "small act",
-              onclick: () => stream("/api/prune", { repos: [repo] }),
-            },
-            "git worktree prune",
-          ),
-        ),
-        list.map((wt) =>
-          h(
-            "div",
-            { class: "mono muted" },
-            wt.folder + " · " + (wt.branch || wt.head),
-          ),
-        ),
-      ),
-    ),
-  );
+  UI.janela(dlg, {
+    titulo: ["Conectar", wt.feature],
+    corpo: [
+      h("p", { class: "texto" }, "Cole o caminho da nota ou um [[wikilink]]. A conexão fica nas propriedades da nota gerada; kanban, diário e savepoint não mudam."),
+      UI.campo("Frente ou kanban", front),
+      UI.campo("Último savepoint", savepoint),
+      error,
+    ],
+    arte: UI.desenho("folha"),
+    botoes: [UI.botao("Cancelar", () => dlg.close()), save],
+  });
 }
 
 async function openPath(path, how) {
@@ -1037,7 +1009,7 @@ async function openPath(path, how) {
 
 // Ignorados pelo git somem com a worktree sem aparecer como alteração.
 function ignoredNote(wt) {
-  const el = h("div", { class: "warnc" });
+  const el = h("small", {});
   if (state.demo) return el;
   const q = new URLSearchParams({ repo: wt.repo, path: wt.path });
   getJSON("/api/ignored?" + q)
@@ -1045,10 +1017,10 @@ function ignoredNote(wt) {
       if (!d.files.length) return;
       const names = d.files.map((f) => (f.note ? `${f.name} (${f.note})` : f.name));
       if (d.more) names.push(`+${d.more}`);
-      el.textContent = "ignorados que somem junto: " + names.join(", ");
+      el.textContent = "Ignorados que somem junto: " + names.join(", ");
     })
     .catch(() => {
-      el.textContent = "não deu para listar os arquivos ignorados";
+      el.textContent = "Não deu para listar os arquivos ignorados";
     });
   return el;
 }
@@ -1059,8 +1031,8 @@ function openRemove(f) {
     wt.dirty > 0 || wt.unpushed !== 0 || !!wt.error || liveCount(wt.path) > 0;
   const btn = h(
     "button",
-    { class: "danger solid", type: "button" },
-    state.demo ? "Prévia · remoção desativada" : "Remover",
+    { class: "primary", type: "button" },
+    state.demo ? "Prévia, remoção desativada" : "Remover",
   );
   const force = h("input", { type: "checkbox" });
   const delBranch = h("input", { type: "checkbox" });
@@ -1085,58 +1057,30 @@ function openRemove(f) {
   force.addEventListener("change", update);
   delBranch.addEventListener("change", update);
 
+  const riscos = (wt) =>
+    [
+      wt.locked ? "trancada (rode git worktree unlock antes)" : null,
+      liveCount(wt.path) > 0 ? plural(liveCount(wt.path), "agente rodando", "agentes rodando") : null,
+      wt.error ? "estado indisponível" : null,
+      wt.dirty > 0 ? plural(wt.dirty, "alteração sem commit", "alterações sem commit") : null,
+      wt.unpushed > 0 ? plural(wt.unpushed, "commit só nesta máquina", "commits só nesta máquina") : null,
+      wt.unpushed < 0 && !wt.error ? "não deu para conferir os commits" : null,
+    ].filter(Boolean);
   const list = h(
-    "ul",
+    "div",
     {},
-    checks.map(({ wt, cb }) =>
-      h(
-        "li",
-        {},
-        h(
-          "label",
-          {},
-          cb,
-          h("strong", {}, wt.repoDir),
-          h("span", { class: "mono" }, wt.folder),
-        ),
-        risky(wt) || wt.locked
-          ? h(
-              "div",
-              { class: "err" },
-              [
-                wt.locked
-                  ? "trancada (git worktree unlock antes)"
-                  : null,
-                liveCount(wt.path) > 0
-                  ? plural(liveCount(wt.path), "agente rodando", "agentes rodando")
-                  : null,
-                wt.error ? "status indisponível" : null,
-                wt.dirty > 0
-                  ? plural(
-                      wt.dirty,
-                      "alteração não commitada",
-                      "alterações não commitadas",
-                    )
-                  : null,
-                wt.unpushed > 0
-                  ? plural(
-                      wt.unpushed,
-                      "commit fora de qualquer remoto",
-                      "commits fora de qualquer remoto",
-                    )
-                  : null,
-                wt.unpushed < 0 && !wt.error
-                  ? "não deu para conferir commits fora do remoto"
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            )
-          : null,
+    checks.map(({ wt, cb }) => {
+      const r = riscos(wt);
+      return h(
+        "div",
+        { class: "repo" },
+        h("div", { class: "repo-nome" }, UI.opcao(cb, h("b", {}, wt.repoDir), "Pasta " + wt.folder), UI.desenho(especie(wt.repo), { class: "ponta" })),
+        r.length ? UI.aviso("Risco: " + r.join(", ")) : null,
         ignoredNote(wt),
-      ),
-    ),
+      );
+    }),
   );
+  const arriscado = f.worktrees.some(risky);
 
   btn.addEventListener("click", async () => {
     dlg.close();
@@ -1151,154 +1095,194 @@ function openRemove(f) {
     });
   });
 
-  dlg.replaceChildren(
-    ...[
-      h("h3", {}, "Remover " + f.name),
+  UI.janela(dlg, {
+    tom: "voce",
+    titulo: ["Remover", f.name],
+    corpo: [
       list,
       h(
-        "label",
-        {},
-        force,
-        "forçar (descarta alterações e commits locais listados acima)",
-      ),
-      h(
-        "label",
-        { class: "sub" },
-        keepSnapshot,
-        "salvar um snapshot antes de remover (só vale com “forçar”)",
-      ),
-      h(
-        "label",
-        {},
-        delBranch,
-        "apagar a branch local (git branch -d, só se já estiver mesclada)",
-      ),
-      h(
-        "label",
-        { class: "sub" },
-        forceBranch,
-        "forçar (git branch -D, apaga mesmo sem merge; o remoto não é tocado)",
-      ),
-      f.workspaces.length
-        ? h(
-            "label",
-            {},
-            rmWs,
-            "apagar o .code-workspace se ele só apontar para esta feature",
-          )
-        : null,
-      f.tasksDir
-        ? h("p", { class: "muted" }, f.tasksDir + " não é apagada.")
-        : null,
-      h(
         "div",
-        { class: "row end" },
-        h("button", { type: "button", onclick: () => dlg.close() }, "Cancelar"),
-        btn,
+        {},
+        arriscado ? UI.opcao(force, "Remover mesmo assim", "Descarta as alterações e os commits listados acima") : null,
+        arriscado ? UI.opcao(keepSnapshot, "Guardar um snapshot antes", "Dá para restaurar depois") : null,
+        UI.opcao(delBranch, "Apagar a branch local", "Só se já estiver mesclada (git branch -d)"),
+        UI.opcao(forceBranch, "Apagar mesmo sem merge", "git branch -D; o remoto não é tocado"),
+        f.workspaces.length ? UI.opcao(rmWs, "Apagar o .code-workspace", "Só se ele apontar apenas para esta feature") : null,
       ),
-    ].filter(Boolean),
-  );
+      f.tasksDir ? h("p", {}, "A pasta " + f.tasksDir + " não é apagada.") : null,
+    ],
+    arte: UI.toco(),
+    botoes: [UI.botao("Cancelar", () => dlg.close()), btn],
+  });
   update();
-  dlg.showModal();
 }
 
 // ---------- diagnóstico ----------
 
 let diagReport = null;
+let diagErro = "";
+let verificacao = null; // id da verificação aberta
 
-function diagChip(cls, n, one, many) {
-  return h(
-    "span",
-    { class: "diag-chip d-" + cls },
-    h("b", {}, String(n)),
-    " " + (n === 1 ? one : many),
-  );
-}
-
-function diagItem(it) {
-  const meta = [it.repo, it.feature, it.branch].filter(Boolean).join(" · ");
-  return h(
-    "li",
-    { class: "diag-item d-" + (it.severity || "info") },
-    h("span", { class: "diag-dot", "aria-hidden": "true" }),
-    h(
-      "div",
-      { class: "diag-item-body" },
-      h("strong", {}, it.title),
-      meta ? h("span", { class: "diag-meta" }, meta) : null,
-      it.detail ? h("p", { class: "diag-detail" }, it.detail) : null,
-      it.hint ? h("p", { class: "diag-hint" }, it.hint) : null,
-    ),
-  );
-}
-
-function diagCheck(c) {
-  const items = c.items || [];
-  return h(
-    "section",
-    { class: "diag-check" },
-    h(
-      "div",
-      { class: "diag-check-head" },
-      h("h3", {}, c.title),
-      h(
-        "span",
-        { class: "group-count" },
-        items.length ? plural(items.length, "item", "itens") : "ok",
+function verificacoes() {
+  const checks = (diagReport?.checks || []).map((c) => ({ ...c, items: c.items || [] }));
+  if (state.stale.length) {
+    const repos = [...new Set(state.stale.map((wt) => wt.repo))];
+    checks.unshift({
+      id: "stale",
+      title: "Registros quebrados",
+      desc: "O Git ainda lista estas worktrees, mas as pastas não existem mais.",
+      items: state.stale.map((wt) => ({
+        severity: "warn",
+        repo: wt.repo,
+        title: wt.folder,
+        detail: wt.branch || wt.head,
+      })),
+      acoes: repos.map((repo) =>
+        UI.botao("Limpar registros" + (repos.length > 1 ? " de " + repoDir(repo) : ""), () => stream("/api/prune", { repos: [repo] }), {
+          tipo: "primary",
+          class: "act",
+          title: "git worktree prune",
+        }),
       ),
-    ),
-    c.desc ? h("p", { class: "muted diag-desc" }, c.desc) : null,
-    items.length
-      ? h("ul", { class: "diag-list" }, items.map(diagItem))
-      : h("p", { class: "diag-ok" }, "Nada por aqui."),
-  );
+    });
+  }
+  for (const c of checks) {
+    c.atencao = c.items.filter((it) => it.severity !== "info").length;
+    c.tom = c.atencao ? "voce" : "dia";
+    c.resumo = c.atencao
+      ? plural(c.atencao, "ponto", "pontos")
+      : c.items.length
+        ? plural(c.items.length, "observação", "observações")
+        : "Tudo certo";
+  }
+  return [...checks.filter((c) => c.atencao), ...checks.filter((c) => !c.atencao)];
 }
 
-function renderDiag() {
-  if (!diagReport) return;
+function itemDiag(it) {
+  const alvo = itensAtivos().find(({ wt }) => (it.path ? wt.path === it.path : it.feature && wt.repo === it.repo && wt.feature === it.feature));
+  return UI.linha({
+    nome: it.title,
+    ponta: it.repo ? especie(it.repo) : null,
+    texto: [it.repo ? repoDir(it.repo) : "", it.feature, it.feature ? "" : it.branch].filter(Boolean).join(", "),
+    onclick: alvo
+      ? () => {
+          view = "cards";
+          $("#search").value = $("#repo-filter").value = "";
+          focar(chaveDe(alvo.wt));
+        }
+      : null,
+    extra: it.detail || it.hint ? [it.detail ? h("p", {}, it.detail) : null, it.hint ? h("p", {}, h("strong", {}, it.hint)) : null] : null,
+  });
+}
+
+const VIGIA = { snapshots: "esquilo", branches: "cogumelo", sessions: "corvo" };
+
+function renderDiag(corte = false) {
   const badge = $("#diag-badge");
-  const attention = (diagReport.errors || 0) + (diagReport.warnings || 0);
+  const attention = (diagReport?.errors || 0) + (diagReport?.warnings || 0);
   badge.hidden = !attention;
   badge.textContent = attention ? String(attention) : "";
-  $("#diag-updated").textContent = diagReport.at
-    ? "Verificado " +
-      new Date(diagReport.at).toLocaleTimeString("pt-BR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
-  const chips = [
-    diagChip("err", diagReport.errors || 0, "erro", "erros"),
-    diagChip("warn", diagReport.warnings || 0, "aviso", "avisos"),
-    diagChip("info", diagReport.infos || 0, "info", "infos"),
-  ];
-  if (diagReport.busy)
-    chips.push(h("span", { class: "diag-note" }, "operação em andamento"));
-  $("#diag-summary").replaceChildren(...chips);
-  $("#diag-body").replaceChildren(...(diagReport.checks || []).map(diagCheck));
+  if (view !== "diag" || !state) return;
+  const box = $("#diagnostico");
+  const verificar = UI.botao("Verificar de novo", () => loadDiag(true), { "data-k": "verificar" });
+  if (!diagReport) {
+    box.replaceChildren(
+      diagErro
+        ? UI.estado("erro", ["Não deu para", "verificar"], diagErro, [verificar])
+        : UI.estado("carregando", ["Procurando", "problemas"], "Só leitura, nada é alterado."),
+    );
+    return;
+  }
+  const checks = verificacoes();
+  const c = checks.find((x) => x.id === verificacao) || checks[0];
+  const tecla = document.activeElement?.dataset?.k;
+  const vault = state.demo
+    ? "Vault de exemplo"
+    : state.vaultError
+      ? "Vault: " + state.vaultError
+      : state.vault
+        ? "Vault conectado, notas em " + vaultScope() + "/worktrees/"
+        : "Vault não configurado. Defina vault.path no config.json";
+  box.replaceChildren(
+    UI.tela(
+      UI.palco({
+        id: "foco",
+        tom: c.tom,
+        rotulo: "Verificação: " + c.title,
+        corte,
+        largo: true,
+        titulo: UI.cartaz(c.title, { porte: "grande" }),
+        arvore: c.atencao ? UI.desenho("seca", { ajuste: "xMinYMax slice" }) : UI.desenho(VIGIA[c.id] || "coruja"),
+        corpo: [
+          h("p", { class: "frase" }, c.resumo),
+          c.desc ? h("p", { class: "texto" }, c.desc) : null,
+          c.items.length ? UI.galhos(c.items.map(itemDiag)) : null,
+          UI.acoes(c.acoes, verificar),
+          diagErro ? UI.aviso(diagErro) : null,
+          h(
+            "p",
+            {},
+            "Verificado às " + new Date(diagReport.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+            diagReport.busy ? ", com uma operação em andamento" : "",
+            ". Só leitura.",
+            h("br"),
+            vault,
+          ),
+        ],
+      }),
+      [
+        ["voce", (n) => (n === 1 ? "1 pede você" : n + " pedem você")],
+        ["dia", (n) => n + " em dia"],
+      ].map(([tom, titulo]) => {
+        const meus = checks.filter((x) => x.tom === tom);
+        return meus.length
+          ? UI.grupo({
+              tom,
+              titulo: titulo(meus.length),
+              itens: meus.map((x) =>
+                UI.linha({
+                  nome: x.title,
+                  texto: x.resumo,
+                  ponta: tom === "voce" ? "seca" : "carvalho",
+                  chave: "check-" + x.id,
+                  atual: x.id === c.id,
+                  onclick: () => {
+                    verificacao = x.id;
+                    renderDiag(x.id !== c.id);
+                    window.scrollTo({ top: 0 });
+                  },
+                }),
+              ),
+            })
+          : null;
+      }),
+    ),
+  );
+  if (tecla) box.querySelector('[data-k="' + CSS.escape(tecla) + '"]')?.focus({ preventScroll: true });
 }
 
 async function loadDiag(force) {
   try {
     diagReport = await getJSON("/api/diagnostico" + (force ? "?fresh=1" : ""));
-    renderDiag();
+    diagErro = "";
   } catch (e) {
-    $("#diag-body").replaceChildren(
-      h("p", { class: "err" }, "Não foi possível verificar: " + e.message),
-    );
+    diagErro = "Não foi possível verificar: " + e.message;
   }
+  renderDiag();
 }
 
 // ---------- eventos ----------
 
-$("#feature").addEventListener("input", schedulePlan);
+$("#feature").addEventListener("input", () => {
+  schedulePlan();
+  pintarCriacao();
+});
 for (const el of document.querySelectorAll("#opt-fetch, #opt-tasks, #opt-ws")) {
   el.addEventListener("change", schedulePlan);
 }
 $("#btn-create").addEventListener("click", create);
 $("#btn-refresh").addEventListener("click", refresh);
 $("#log-toggle").addEventListener("click", () => toggleLog($("#log-painel").hidden));
-$("#diag-refresh").addEventListener("click", () => loadDiag(true));
 $("#btn-fetch").addEventListener("click", async () => {
   await stream("/api/fetch", { repos: [] });
   for (const k of Object.keys(branches)) loadBranches(k, true);
@@ -1313,53 +1297,70 @@ $("#btn-new").addEventListener("click", openCreate);
 $("#close-create").addEventListener("click", () => $("#create-dlg").close());
 const params = new URLSearchParams(location.search);
 $("#search").value = params.get("q") || "";
-function saveFilters() {
+function saveFilters(push) {
   const p = new URLSearchParams(location.search);
   p.set("view", view);
+  if (foco) p.set("wt", foco);
+  else p.delete("wt");
   if ($("#search").value) p.set("q", $("#search").value);
   else p.delete("q");
   if ($("#repo-filter").value) p.set("repo", $("#repo-filter").value);
   else p.delete("repo");
-  history.replaceState(null, "", "?" + p + location.hash);
+  history[push ? "pushState" : "replaceState"](null, "", "?" + p);
 }
 $("#search").addEventListener("input", () => {
   if (view === "diag") view = "cards";
+  foco = null;
   saveFilters();
   renderFeatures();
 });
 $("#repo-filter").addEventListener("change", () => {
   if (view === "diag") view = "cards";
+  foco = null;
   saveFilters();
   renderFeatures();
 });
 document.querySelectorAll("[data-view]").forEach((button) =>
-  button.addEventListener("click", () => {
-    view = button.dataset.view;
-    saveFilters();
-    renderFeatures();
-  }),
+  button.addEventListener("click", () => irPara(button.dataset.view)),
 );
-const themeKeys = ["palco", "street", "neo", "grunge", "frasurbane"];
-// Cada opção troca só as três cores de estado; o desenho é o mesmo.
+// Cada opção troca só as cores de estado; o desenho é o mesmo.
+const CORES = { bebop: "Bebop", queimada: "Queimada", madrugada: "Madrugada", mata: "Mata", cerrado: "Cerrado" };
 function applyTheme(theme) {
-  const key = themeKeys.includes(theme) ? theme : "palco";
+  const key = Object.hasOwn(CORES, theme) ? theme : "bebop";
   document.body.dataset.cores = key;
-  $("#theme").value = key;
+  for (const b of document.querySelectorAll("#cores button")) b.setAttribute("aria-pressed", String(b.dataset.cores === key));
 }
+$("#cores").replaceChildren(
+  ...Object.entries(CORES).map(([key, nome]) =>
+    h(
+      "button",
+      {
+        type: "button",
+        "data-cores": key,
+        title: nome,
+        "aria-label": nome,
+        onclick: () => {
+          applyTheme(key);
+          try {
+            localStorage.setItem("wt-cores", key);
+          } catch {}
+        },
+      },
+      h("i"),
+      h("i"),
+      h("i"),
+    ),
+  ),
+);
 try {
   applyTheme(localStorage.getItem("wt-cores"));
 } catch {
-  applyTheme("palco");
+  applyTheme("bebop");
 }
-$("#theme").addEventListener("change", (e) => {
-  applyTheme(e.target.value);
-  try {
-    localStorage.setItem("wt-cores", e.target.value);
-  } catch {}
-});
 window.addEventListener("popstate", () => {
   const p = new URLSearchParams(location.search);
   view = viewFrom(p);
+  foco = p.get("wt");
   $("#search").value = p.get("q") || "";
   $("#repo-filter").value = p.get("repo") || "";
   renderFeatures();
@@ -1419,11 +1420,11 @@ function worktreeExtras(doc) {
       "dl",
       { class: "md-props-list md-links" },
       h("dt", {}, "Frente"),
-      h("dd", {}, link(props.front, "não vinculada")),
+      h("dd", {}, link(props.front, "Não vinculada")),
       h("dt", {}, "Último savepoint"),
-      h("dd", {}, link(props.last_savepoint, "nenhum savepoint declara esta branch")),
+      h("dd", {}, link(props.last_savepoint, "Nenhum savepoint declara esta branch")),
       h("dt", {}, "Origem do vínculo"),
-      h("dd", {}, { auto: "automática (frontmatter dos savepoints)", manual: "manual (tela)" }[props.link_source] || "—"),
+      h("dd", {}, { auto: "Automática, pelo frontmatter dos savepoints", manual: "Manual, feita na tela" }[props.link_source] || "Sem registro"),
     ),
   ];
   const ms = doc.mentions || [];
@@ -1472,7 +1473,7 @@ async function openDoc(link, push = true) {
   const seq = ++reader.seq;
   $("#reader-title").textContent = path.split("/").pop();
   $("#reader-path").textContent = path;
-  $("#reader-meta").textContent = "carregando…";
+  $("#reader-meta").textContent = "Carregando…";
   $("#reader-obsidian").href = noteHref(path);
   if (!dlg.open) dlg.showModal();
   if (push) {
@@ -1502,11 +1503,11 @@ async function openDoc(link, push = true) {
     $("#reader-obsidian").href = noteHref(doc.path);
     const when = doc.modified ? new Date(doc.modified).toLocaleString("pt-BR") : "";
     $("#reader-meta").textContent =
-      (doc.source === "docs" ? "~/projects/docs (canônico)" : "Vault") + (when ? " · editado " + when : "");
+      (doc.source === "docs" ? "~/projects/docs, original" : "Vault") + (when ? ", editado em " + when : "");
     scrollToHeading(anchor);
   } catch (err) {
     if (seq !== reader.seq) return;
-    body.replaceChildren(h("p", { class: "err" }, "Não deu para abrir: " + err.message));
+    body.replaceChildren(UI.estado("erro", ["Não deu", "para abrir"], err.message));
     $("#reader-meta").textContent = "";
   }
 }
@@ -1518,6 +1519,8 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   openDoc(a.dataset.note);
 });
+UI.fecharFora($("#reader"));
+$("#reader-folha").append(UI.desenho("folha"));
 $("#reader-back").addEventListener("click", () => {
   if (reader.pos > 0) openDoc(reader.history[--reader.pos], false);
 });
@@ -1540,8 +1543,8 @@ $("#reader").addEventListener("close", () => {
 const AGENT_LABEL = {
   working: "trabalhando",
   waiting: "esperando você",
-  done: "concluído",
-  running: "ativo (sem hook)",
+  done: "concluiu",
+  running: "ativo, sem hook",
   ended: "encerrado",
 };
 let agentsState = { agents: [], counts: {} };
@@ -1570,15 +1573,15 @@ function fmtTokens(n) {
 }
 
 // Consumo vindo de /api/agents. Para quem não tem fonte numérica (agy) ou
-// sessão ainda sem consumo (opencode), o card mostra "—" em vez de esconder.
+// sessão ainda sem consumo (opencode), o painel diz isso em vez de esconder.
 function usageLabel(a) {
   const u = a.usage;
-  if (!u) return a.agent === "agy" || a.agent === "opencode" ? "—" : "";
+  if (!u) return a.agent === "agy" || a.agent === "opencode" ? "consumo indisponível" : "";
   const parts = [];
   if (u.in) parts.push("↑" + fmtTokens(u.in));
   if (u.out) parts.push("↓" + fmtTokens(u.out));
   if (u.hasCost) parts.push("US$" + Number(u.costUsd || 0).toFixed(2));
-  return parts.join(" ") || "—";
+  return parts.join(" ") || "sem consumo";
 }
 
 function usageTitle(a) {
@@ -1597,37 +1600,29 @@ function usageTitle(a) {
   return "sem consumo registrado para esta sessão";
 }
 
-function concurrentChip(n, live) {
-  return h(
-    "span",
-    {
-      class: "agent-chip concurrent",
-      title:
-        live.map((a) => a.agent + "/" + (a.session || a.pid)).join("\n") +
-        "\nDuas sessões na mesma worktree podem sobrescrever o trabalho uma da outra.",
-    },
-    n + " agentes vivos aqui",
-  );
-}
+const TOM_AGENTE = { waiting: "voce", working: "anda", running: "anda", done: "dia" };
 
-function agentChip(a) {
-  const label = AGENT_LABEL[a.state] || a.state;
-  const u = usageLabel(a);
-  return h(
-    "span",
-    {
-      class: "agent-chip " + a.state,
-      title:
-        a.agent +
-        " · " +
-        label +
-        (a.since ? " desde " + new Date(a.since).toLocaleTimeString("pt-BR") : "") +
-        (a.session ? "\nsessão " + a.session : "") +
-        "\n" +
-        usageTitle(a),
-    },
-    a.agent + " " + label,
-    u ? h("span", { class: "agent-usage" }, " " + u) : null,
+function pintarAgentes(slot) {
+  const mine = liveAgentsIn(slot.dataset.agentPath);
+  const n = liveCount(slot.dataset.agentPath);
+  slot.replaceChildren(
+    ...mine.map((a) => {
+      const label = AGENT_LABEL[a.state] || a.state;
+      const u = usageLabel(a);
+      const title =
+        a.agent + " " + label + (a.since ? " desde " + new Date(a.since).toLocaleTimeString("pt-BR") : "") +
+        (a.session ? "\nsessão " + a.session : "") + "\n" + usageTitle(a);
+      return UI.marca(TOM_AGENTE[a.state], a.agent + " " + label + (u ? ", " + u : ""), { title });
+    }),
+    ...(n > 1
+      ? [
+          UI.marca("alerta", n + " agentes vivos aqui", {
+            title:
+              mine.map((a) => a.agent + "/" + (a.session || a.pid)).join("\n") +
+              "\nDuas sessões na mesma worktree podem sobrescrever o trabalho uma da outra.",
+          }),
+        ]
+      : []),
   );
 }
 
@@ -1667,86 +1662,70 @@ async function openDiff(wt) {
   const target = h(
     "select",
     {},
-    h("option", { value: "base" }, "a base do repo (com o que não foi commitado)"),
+    h("option", { value: "base" }, "A base do repo, com o que não foi commitado"),
     others.map((o) => h("option", { value: o.path }, o.folder + " · " + (o.branch || o.head))),
   );
-  const out = h("div", { class: "diff-out" }, h("p", { class: "muted" }, "Carregando…"));
+  const out = h("div", { class: "diff-out" }, UI.espera("Carregando…"));
   const load = async () => {
-    out.replaceChildren(h("p", { class: "muted" }, "Carregando…"));
+    out.replaceChildren(UI.espera("Carregando…"));
     try {
       const q = new URLSearchParams({ repo: wt.repo, path: wt.path, against: target.value });
       const d = await getJSON("/api/diff?" + q);
       const chunks = splitPatch(d.patch);
       const add = d.files.reduce((n, f) => n + f.add, 0);
       const del = d.files.reduce((n, f) => n + f.del, 0);
-      out.replaceChildren(h("div", {},
-        h(
-          "p",
-          { class: "sub" },
-          d.fromLabel + " → contra " + d.toLabel + " · ",
-          plural(d.files.length, "arquivo", "arquivos"),
-          " · ",
-          h("span", { class: "diff-add" }, "+" + add),
-          " ",
-          h("span", { class: "diff-del" }, "−" + del),
-        ),
-        d.dirtyTo
-          ? h("p", { class: "warn" }, "A outra worktree tem " + d.dirtyTo + " alterações sem commit, que não entram nesta comparação.")
-          : null,
-        d.truncated || d.filesCut
-          ? h("p", { class: "warn" }, "Diff grande: a lista ou o patch foram cortados. Abra no editor para ver tudo.")
-          : null,
-        d.files.length || d.untracked.length ? null : h("p", { class: "muted" }, "Sem diferenças."),
-        d.files.map((f) => {
-          const det = h(
-            "details",
-            { class: "diff-file" },
-            h(
-              "summary",
-              {},
-              h("span", { class: "mono" }, f.oldPath ? f.oldPath + " → " + f.path : f.path),
-              " ",
-              f.binary
-                ? h("span", { class: "muted" }, "binário")
-                : [h("span", { class: "diff-add" }, "+" + f.add), " ", h("span", { class: "diff-del" }, "−" + f.del)],
-            ),
-          );
-          det.addEventListener(
-            "toggle",
-            () => {
-              if (det.open && det.children.length === 1)
-                det.append(
-                  chunks.has(f.path)
-                    ? patchLines(chunks.get(f.path))
-                    : h("p", { class: "muted" }, "Patch fora do corte."),
-                );
-            },
-          );
-          return det;
-        }),
-        d.untracked.length
-          ? h(
-              "details",
-              { class: "diff-file" },
-              h("summary", {}, plural(d.untracked.length, "arquivo novo sem git add", "arquivos novos sem git add")),
-              h("ul", {}, d.untracked.map((n) => h("li", { class: "mono" }, n))),
-            )
-          : null,
-      ));
+      out.replaceChildren(
+        ...[
+          h(
+            "p",
+            { class: "texto" },
+            d.fromLabel + " contra " + d.toLabel,
+            h("br"),
+            plural(d.files.length, "arquivo", "arquivos") + ", " + plural(add, "linha nova", "linhas novas") + ", " + plural(del, "removida", "removidas"),
+          ),
+          d.dirtyTo
+            ? UI.aviso("A outra worktree tem " + plural(d.dirtyTo, "alteração", "alterações") + " sem commit, fora desta comparação.")
+            : null,
+          d.truncated || d.filesCut
+            ? UI.aviso("Comparação grande: a lista ou o conteúdo foi cortado. Abra no editor para ver tudo.")
+            : null,
+          d.files.length || d.untracked.length ? null : h("p", { class: "frase" }, "Sem diferenças."),
+          h(
+            "div",
+            {},
+            d.files.map((f) => {
+              const det = UI.dobra(
+                [
+                  h("code", {}, f.oldPath ? f.oldPath + " agora " + f.path : f.path),
+                  h("span", { class: "diff-conta" }, f.binary ? "binário" : "+" + f.add + " −" + f.del),
+                ],
+                null,
+              );
+              det.addEventListener("toggle", () => {
+                if (det.open && det.children.length === 1)
+                  det.append(chunks.has(f.path) ? patchLines(chunks.get(f.path)) : h("p", {}, "Conteúdo fora do corte."));
+              });
+              return det;
+            }),
+            d.untracked.length
+              ? UI.dobra(
+                  plural(d.untracked.length, "arquivo novo sem git add", "arquivos novos sem git add"),
+                  h("ul", {}, d.untracked.map((n) => h("li", {}, h("code", {}, n)))),
+                )
+              : null,
+          ),
+        ].filter(Boolean),
+      );
     } catch (e) {
-      out.replaceChildren(h("p", { class: "warn" }, "Não deu para comparar: " + e.message));
+      out.replaceChildren(UI.aviso("Não deu para comparar: " + e.message));
     }
   };
   target.addEventListener("change", load);
-  dlg.replaceChildren(
-    h("h3", {}, "Comparar " + (wt.feature || wt.folder)),
-    h("label", {}, "Contra ", target),
-    out,
-    h("div", { class: "row" }, h("button", { onclick: () => dlg.close() }, "Fechar")),
-  );
-  dlg.classList.add("wide");
-  dlg.addEventListener("close", () => dlg.classList.remove("wide"), { once: true });
-  dlg.showModal();
+  UI.janela(dlg, {
+    titulo: ["Comparar", wt.feature || wt.folder],
+    larga: true,
+    corpo: [UI.campo("Contra", target), out],
+  });
   load();
 }
 
@@ -1769,8 +1748,13 @@ function snapName(s) {
 
 async function restoreSnapshot(wt, s) {
   const when = updatedLabel(s.createdAt);
-  if (!window.confirm("Restaurar o snapshot de " + when + "? A worktree precisa estar limpa."))
-    return;
+  const ok = await UI.confirmar({
+    titulo: "Restaurar o snapshot?",
+    texto: "Volta ao retrato de " + when + ". A worktree precisa estar limpa.",
+    acao: "Restaurar",
+    arte: UI.desenho("esquilo"),
+  });
+  if (!ok) return;
   $("#dlg").close();
   await stream("/api/snapshot/restore", {
     repo: wt.repo,
@@ -1781,78 +1765,54 @@ async function restoreSnapshot(wt, s) {
 
 async function openSnapshots(wt) {
   const dlg = $("#dlg");
-  const out = h("div", { class: "snap-list" }, h("p", { class: "muted" }, "Carregando…"));
+  const out = h("div", {}, UI.espera("Carregando…"));
+  UI.janela(dlg, {
+    titulo: ["Snapshots", wt.feature || wt.folder],
+    corpo: [
+      h("p", { class: "texto" }, "Restaurar exige a worktree limpa. Segredos e dependências ficam de fora; commits guardados aparecem como comando."),
+      out,
+    ],
+    arte: UI.desenho("esquilo"),
+    botoes: [
+      UI.botao("Fechar", () => dlg.close()),
+      UI.botao("Snapshot agora", async () => {
+        await takeSnapshot(wt);
+        load();
+      }, { tipo: "primary", class: "act" }),
+    ],
+  });
   const load = async () => {
     try {
-      const q = new URLSearchParams({ repo: wt.repo, path: wt.path });
-      const list = await getJSON("/api/snapshots?" + q);
+      const list = await getJSON("/api/snapshots?" + new URLSearchParams({ repo: wt.repo, path: wt.path }));
       out.replaceChildren(
         list.length
-          ? h(
-              "ul",
-              {},
+          ? UI.galhos(
               list.map((s) =>
-                h(
-                  "li",
-                  {},
-                  h(
-                    "div",
+                UI.linha({
+                  nome: updatedLabel(s.createdAt),
+                  texto: s.reason === "pre-remove" ? "Antes de remover" : "Manual",
+                  lado: UI.botao("Restaurar", () => restoreSnapshot(wt, s), { class: "act" }),
+                  extra: h(
+                    "p",
                     {},
-                    h("strong", {}, updatedLabel(s.createdAt)),
-                    h(
-                      "span",
-                      { class: "muted" },
-                      " · " + (s.reason === "pre-remove" ? "antes de remover" : "manual"),
-                    ),
+                    [
+                      (s.branch || s.head) + ", " + snapBytes(s.bytes),
+                      s.omitted?.length ? plural(s.omitted.length, "arquivo omitido", "arquivos omitidos") : "",
+                      s.hasBundle ? "com commits guardados" : "",
+                      s.agents?.length ? "sessões " + s.agents.map((a) => a.agent + "/" + a.session).join(", ") : "",
+                    ]
+                      .filter(Boolean)
+                      .join(", "),
                   ),
-                  h(
-                    "div",
-                    { class: "muted" },
-                    (s.branch || s.head) + " · " + snapBytes(s.bytes),
-                    s.omitted && s.omitted.length
-                      ? " · " + plural(s.omitted.length, "arquivo omitido", "arquivos omitidos")
-                      : "",
-                    s.hasBundle ? " · bundle de commits" : "",
-                  ),
-                  s.agents && s.agents.length
-                    ? h(
-                        "div",
-                        { class: "muted" },
-                        "sessões: " + s.agents.map((a) => a.agent + "/" + a.session).join(", "),
-                      )
-                    : null,
-                  h(
-                    "button",
-                    { class: "act", onclick: () => restoreSnapshot(wt, s) },
-                    "Restaurar",
-                  ),
-                ),
+                }),
               ),
             )
-          : h("p", { class: "muted" }, "Nenhum snapshot para esta worktree."),
+          : h("p", { class: "frase" }, "Nenhum snapshot desta worktree ainda."),
       );
     } catch (e) {
-      out.replaceChildren(h("p", { class: "warn" }, "Não deu para listar: " + e.message));
+      out.replaceChildren(UI.aviso("Não deu para listar: " + e.message));
     }
   };
-  dlg.replaceChildren(
-    h("h3", {}, "Snapshots " + (wt.feature || wt.folder)),
-    h(
-      "p",
-      { class: "muted" },
-      "Restaurar exige a worktree limpa. Segredos, deps e o copy do repo ficam de fora. Commits do bundle só aparecem como comando.",
-    ),
-    out,
-    h(
-      "div",
-      { class: "row end" },
-      h("button", { onclick: () => takeSnapshot(wt) }, "Snapshot agora"),
-      h("button", { onclick: () => dlg.close() }, "Fechar"),
-    ),
-  );
-  dlg.classList.add("wide");
-  dlg.addEventListener("close", () => dlg.classList.remove("wide"), { once: true });
-  dlg.showModal();
   load();
 }
 
@@ -1861,13 +1821,12 @@ async function launchTerminal(path, agent, resume) {
     const live = liveAgentsIn(path);
     if (live.length) {
       const names = [...new Set(live.map((a) => a.agent))].join(", ");
-      const ok = window.confirm(
-        "Já há " +
-          plural(live.length, "agente vivo", "agentes vivos") +
-          " nesta worktree (" +
-          names +
-          "). Duas sessões na mesma árvore podem sobrescrever o trabalho uma da outra. Abrir outra mesmo assim?",
-      );
+      const ok = await UI.confirmar({
+        titulo: "Abrir outro agente?",
+        texto: names + (live.length > 1 ? " já estão" : " já está") + " nesta worktree. Duas sessões na mesma pasta podem sobrescrever o trabalho uma da outra.",
+        acao: "Abrir " + agent,
+        arte: UI.bicho(live[0].agent, false),
+      });
       if (!ok) return;
     }
   }
@@ -1908,43 +1867,29 @@ function paintAgents() {
   bar.replaceChildren(
     ...(parts.length
       ? parts.map(([st, n]) =>
-          h(
-            "button",
-            {
-              class: "agent-chip " + st,
-              title: live
-                .filter((a) => a.state === st)
-                .map((a) => a.agent + " em " + (a.feature || a.folder))
-                .join("\n"),
-              onclick: () => {
-                const alvo = live.find(
-                  (x) => x.state === st && itensAtivos().some(({ wt }) => wt.path === x.path),
-                );
-                if (!alvo) return;
-                view = "cards";
-                $("#search").value = $("#repo-filter").value = "";
-                focar(alvo.path);
-              },
+          UI.marca(TOM_AGENTE[st], n + " " + AGENT_LABEL[st], {
+            title: live
+              .filter((a) => a.state === st)
+              .map((a) => a.agent + " em " + (a.feature || a.folder))
+              .join("\n"),
+            onclick: () => {
+              const alvo = live.find((x) => x.state === st && itensAtivos().some(({ wt }) => wt.path === x.path));
+              if (!alvo) return;
+              view = "cards";
+              $("#search").value = $("#repo-filter").value = "";
+              focar(alvo.path);
             },
-            n + " " + AGENT_LABEL[st],
-          ),
+          }),
         )
       : [h("span", {}, "Nenhum agente ativo")]),
   );
   bar.hidden = false;
-  // O palco só é redesenhado quando algum agente muda de estado; entre uma
+  // A tela só é redesenhada quando algum agente muda de estado; entre uma
   // mudança e outra, o poll troca apenas os textos.
   const sig = assinaturaAgentes();
-  if (view === "cards" && sig !== agentSig) renderFeatures();
+  if ((view === "cards" || view === "map") && sig !== agentSig) renderFeatures();
   agentSig = sig;
-  for (const slot of document.querySelectorAll("[data-agent-path]")) {
-    const path = slot.dataset.agentPath;
-    const mine = live.filter((a) => a.path === path);
-    const n = liveCount(path);
-    const nodes = mine.map(agentChip);
-    if (n > 1) nodes.push(concurrentChip(n, mine));
-    slot.replaceChildren(...nodes);
-  }
+  for (const slot of document.querySelectorAll("[data-agent-path]")) pintarAgentes(slot);
   for (const el of document.querySelectorAll("[data-since]")) el.textContent = haQuanto(el.dataset.since);
   for (const btn of document.querySelectorAll("[data-resume-agent]")) paintResume(btn);
 }
@@ -2000,4 +1945,5 @@ document.addEventListener("visibilitychange", () => {
 });
 
 setupNotify();
+$("#features").replaceChildren(UI.estado("carregando", ["Lendo as", "worktrees"], "Branch, alterações e notas de cada repo."));
 refresh().then(pollAgents);

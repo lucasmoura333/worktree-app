@@ -23,9 +23,10 @@
     <meta property="og:image:alt" content="Mural do worktree-app: Branch out. Stay connected." />
     <meta property="og:locale" content="pt_BR" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body data-cores="palco">
+  <body data-cores="bebop">
     <a class="skip" href="#main">Ir para o conteúdo</a>
     <svg class="defs" width="0" height="0" aria-hidden="true">
       <filter id="gasto" x="0" y="0" width="100%" height="100%">
@@ -34,7 +35,7 @@
         <feComposite in="SourceGraphic" in2="m" operator="in" />
       </filter>
     </svg>
-    <header class="topo">
+    <header class="topo" data-tom="preto">
       <a class="brand" href="/">worktree</a>
       <nav aria-label="Principal">
         <button data-view="cards">Worktrees</button
@@ -60,33 +61,10 @@
       </div>
     </header>
     <main id="main" tabindex="-1">
-      <div id="features">
-        <p class="empty">Carregando worktrees…</p>
-      </div>
-      <div id="diagnostico" hidden>
-        <section class="card" id="stale-card" hidden>
-          <h2>Registros quebrados</h2>
-          <p>
-            O Git ainda lista estas worktrees, mas as pastas não existem mais.
-          </p>
-          <div id="stale"></div>
-        </section>
-        <section class="diag" aria-labelledby="diag-title">
-          <div class="diag-head">
-            <h1 id="diag-title">Diagnóstico</h1>
-            <div id="diag-summary" class="diag-summary" aria-live="polite"></div>
-            <div class="spacer"></div>
-            <span id="diag-updated"></span>
-            <button id="diag-refresh">Verificar</button>
-          </div>
-          <p class="diag-intro">
-            Só leitura, nada é alterado. <span id="vault-status">Verificando conexão com o Vault…</span>
-          </p>
-          <div id="diag-body" class="diag-body" aria-live="polite"></div>
-        </section>
-      </div>
+      <div id="features"></div>
+      <div id="diagnostico" hidden></div>
     </main>
-    <section id="activity" class="atividade" aria-label="Atividade">
+    <section id="activity" class="atividade" data-tom="preto" aria-label="Atividade">
       <div id="log-painel" hidden>
         <div class="log-topo">
           <span id="root"></span>
@@ -96,103 +74,64 @@
       </div>
       <div class="barra">
         <button id="log-toggle" aria-expanded="false" aria-controls="log-painel">
-          <strong>Atividade</strong><span id="log-last" role="status">Nenhuma operação ainda</span>
+          <strong>Atividade</strong><span id="log-broto"></span><span id="log-last" role="status">Nenhuma operação ainda</span>
         </button>
         <span id="agents-bar" class="agents-bar" hidden></span
         ><span id="updated">Carregando…</span
         ><button id="btn-notify" hidden title="Avisar quando um agente esperar por você">Avisar</button
-        ><label class="cores">Cores
-          <select id="theme" name="theme">
-            <option value="palco">Palco</option>
-            <option value="street">Street-Art</option>
-            <option value="neo">Neo Brutalismo</option>
-            <option value="grunge">Grunge</option>
-            <option value="frasurbane">Frasurbane</option>
-          </select></label
-        >
+        ><span id="cores" class="cores" role="group" aria-label="Cores"></span>
       </div>
     </section>
-    <dialog
-      id="create-dlg"
-      class="create-dialog"
-      aria-labelledby="create-title"
-    >
-      <div class="dialog-top">
-        <h2 id="create-title">Nova worktree</h2>
-        <button
-          id="close-create"
-          class="icon-button"
-          aria-label="Fechar criação"
-        >
-          ×
-        </button>
-      </div>
-      <label class="field"
-        ><span>Nome da feature</span
-        ><input
-          id="feature"
-          name="feature"
-          placeholder="ex.: checkout-novo…"
-          autocomplete="off"
-          spellcheck="false"
-      /></label>
-      <div class="table-scroll">
-        <table class="grid">
-          <thead>
-            <tr>
-              <th><span class="sr-only">Selecionar</span></th>
-              <th>Repo</th>
-              <th>Modo</th>
-              <th>Origem / branch</th>
-            </tr>
-          </thead>
-          <tbody id="repo-rows"></tbody>
-        </table>
-      </div>
-      <div class="opts">
-        <fieldset>
-          <legend>Preparar o espaço</legend>
-          <label
-            ><input type="checkbox" id="opt-fetch" checked /> Git fetch
-            antes</label
-          ><label
-            ><input type="checkbox" id="opt-install" /> Instalar
-            dependências</label
-          ><label
-            ><input type="checkbox" id="opt-tasks" checked /> Criar pasta em
-            tasks/</label
-          ><label
-            ><input type="checkbox" id="opt-ws" checked /> Gerar
-            .code-workspace</label
-          >
-        </fieldset>
-      </div>
-      <div id="plan" aria-live="polite"></div>
-      <div class="row end">
-        <button id="btn-create" class="primary act" disabled>
-          Criar worktree
-        </button>
+    <dialog id="create-dlg" class="nova" data-tom="anda" aria-labelledby="create-title">
+      <div id="create-cena" class="nova-cena" aria-hidden="true"></div>
+      <div class="nova-form">
+        <header class="janela-topo">
+          <div class="cartaz medio">
+            <h2 id="create-title"><span><i>Nova worktree</i></span></h2>
+          </div>
+          <button id="close-create" type="button" class="so-icone quieto" aria-label="Fechar" data-icone="fechar"></button>
+        </header>
+        <div class="janela-corpo">
+          <label class="campo"
+            ><span>Nome da feature</span
+            ><input id="feature" name="feature" placeholder="checkout-novo" autocomplete="off" spellcheck="false"
+          /></label>
+          <div id="repo-rows"></div>
+          <div class="preparo" role="group" aria-label="Preparar o espaço">
+            <label class="opcao"><input type="checkbox" id="opt-fetch" checked /><span>Git fetch antes</span></label>
+            <label class="opcao"><input type="checkbox" id="opt-install" /><span>Instalar dependências</span></label>
+            <label class="opcao"><input type="checkbox" id="opt-tasks" checked /><span>Criar pasta em tasks</span></label>
+            <label class="opcao"><input type="checkbox" id="opt-ws" checked /><span>Gerar .code-workspace</span></label>
+          </div>
+        </div>
+        <footer class="janela-pe" data-tom="preto">
+          <div id="plan" aria-live="polite"></div>
+          <button id="btn-create" type="button" class="primary act" disabled>Criar worktree</button>
+        </footer>
       </div>
     </dialog>
-    <dialog id="dlg" aria-label="Detalhes da worktree"></dialog>
-    <dialog id="reader" class="reader" aria-labelledby="reader-title">
-      <div class="reader-top">
-        <div class="reader-nav">
-          <button id="reader-back" class="icon-button" aria-label="Voltar" disabled>←</button>
-          <button id="reader-fwd" class="icon-button" aria-label="Avançar" disabled>→</button>
-        </div>
+    <dialog id="dlg"></dialog>
+    <dialog id="reader" class="janela larga reader" data-tom="dia" aria-labelledby="reader-title">
+      <header class="reader-top">
+        <span id="reader-folha" class="reader-folha" aria-hidden="true"></span>
         <div class="reader-head">
           <span id="reader-path" class="reader-path"></span>
           <h2 id="reader-title"></h2>
-          <span id="reader-meta" class="reader-meta"></span>
+          <span id="reader-meta"></span>
         </div>
-        <button id="reader-map" class="graph-read" title="Ver esta nota no mapa">Ver no mapa</button>
-        <a id="reader-obsidian" class="doc-link reader-obsidian" href="#">Abrir no Obsidian</a>
-        <button id="reader-close" class="icon-button" aria-label="Fechar leitor">×</button>
-      </div>
-      <article id="reader-body" class="md"></article>
+        <div class="acoes">
+          <button id="reader-back" type="button" class="so-icone" aria-label="Voltar" data-icone="voltar" disabled></button>
+          <button id="reader-fwd" type="button" class="so-icone" aria-label="Avançar" data-icone="avancar" disabled></button>
+          <button id="reader-map" type="button" title="Ver esta nota no mapa">Ver no mapa</button>
+          <a id="reader-obsidian" href="#">Abrir no Obsidian</a>
+        </div>
+        <button id="reader-close" type="button" class="so-icone quieto" aria-label="Fechar leitor" data-icone="fechar"></button>
+      </header>
+      <article id="reader-body" class="md" data-tom="claro"></article>
     </dialog>
     <script src="md.js"></script>
+    <script src="arte.js"></script>
+    <script src="ui.js"></script>
     <script src="graph.js"></script>
     <script src="app.js"></script>
   </body>

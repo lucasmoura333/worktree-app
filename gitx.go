@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func command(ctx context.Context, dir, name string, args ...string) *exec.Cmd {
@@ -196,4 +197,25 @@ func unpushedCount(ctx context.Context, dir string) int {
 		return -1
 	}
 	return n
+}
+
+// touchedAt devolve a data do commit do HEAD ou a do arquivo .git da worktree
+// (gravado na criação), a mais nova: worktree recém-criada a partir de uma base
+// antiga não é worktree parada.
+func touchedAt(ctx context.Context, dir string) *time.Time {
+	var last time.Time
+	if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		last = fi.ModTime()
+	}
+	if out, err := git(ctx, dir, "log", "-1", "--format=%ct"); err == nil {
+		if sec, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64); err == nil {
+			if c := time.Unix(sec, 0); c.After(last) {
+				last = c
+			}
+		}
+	}
+	if last.IsZero() {
+		return nil
+	}
+	return &last
 }

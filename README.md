@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/painel.png" width="720" alt="Painel do worktree-app: a worktree em foco à esquerda e a fila por estado à direita">
+  <img src="docs/painel.png" width="720" alt="Painel do worktree-app: uma árvore atravessa os três estados e cada worktree é um quadro">
 </p>
 
 <p align="center">
@@ -127,8 +127,9 @@ do main.
 
 ## Painel
 
-Uma worktree fica **em foco**, com estado, git, porta, notas e ações; as outras ficam na
-**fila** ao lado, em três grupos. Clicar na fila troca o foco.
+Cada worktree é um **quadro**, separado por estado. Clicar num quadro abre a worktree
+em destaque, com git, porta, notas e ações, e deixa as outras na **fila** ao lado.
+"Todas em quadros" volta.
 
 | grupo | entra aqui |
 |---|---|
@@ -136,9 +137,14 @@ Uma worktree fica **em foco**, com estado, git, porta, notas e ações; as outra
 | em andamento | agente trabalhando ou alteração sem commit |
 | em dia | o resto |
 
-A ação principal do foco é a que resolve o estado (copiar o `.env`, instalar, comparar, abrir
-o terminal). As demais ficam ao lado e em "Mais". O pássaro é o agente: pousado espera por
-você ou terminou, voando está trabalhando.
+A ação principal é a que resolve o estado (copiar o `.env`, instalar, comparar, abrir o
+terminal). As demais ficam no quadro aberto, ao lado e em "Mais".
+
+O desenho repete o que o texto diz. Galho seco pede você, ramo com brotos está em andamento,
+copa cheia está em dia e toco foi removida; cada repo tem a sua espécie. O bicho no galho é o
+agente (corvo é o Claude Code, beija-flor é o Codex): pousado espera ou terminou, voando
+trabalha. Formigas são alterações sem commit, frutos são commits só nesta máquina, caracol é
+worktree atrás da base e teia é worktree parada há mais de 14 dias.
 
 - **Copiar .env etc.**: refaz os passos 3–4 numa worktree em que falta algum arquivo.
 - **Instalar deps**: roda o `install` das deps que faltam.
@@ -156,7 +162,7 @@ você ou terminou, voando está trabalhando.
 - **Atividade**: a barra de baixo mostra a última linha das operações; clicar abre o log, e
   um erro abre sozinho.
 - **Agentes**: a barra de baixo conta quantos agentes (Claude Code, Codex, opencode,
-  agy) estão trabalhando, esperando você ou concluídos, e o foco mostra o agente
+  agy) estão trabalhando, esperando você ou concluídos, e o quadro aberto mostra o agente
   da sua pasta, o consumo da sessão (tokens de entrada/saída; custo quando a fonte
   informa) e um aviso **N agentes vivos aqui** quando há mais de uma sessão na mesma worktree.
   Atualiza a cada 3 s pelo `/api/agents`, que não roda `git status` nem toca o Vault.
@@ -188,9 +194,15 @@ você ou terminou, voando está trabalhando.
 O app não faz commit, push nem nada que altere o remoto. A única conversa com o
 remoto é `git fetch`.
 
-As telas são Worktrees, Mapa (grafo local das notas), Removidos e Diagnóstico. Em "Cores",
-cinco paletas (Palco, Street-Art, Neo Brutalismo, Grunge e Frasurbane) trocam as três cores
-de estado e ficam guardadas no navegador. Tela, busca e filtro ficam na URL.
+As telas são Worktrees, Mapa, Removidos e Diagnóstico. No Mapa, o grafo local das notas é um
+bosque: cada frente é uma árvore, as copas são worktrees, as folhas são savepoints e as
+bolotas, notas diárias. Embaixo à direita, cinco paletas (Bebop, Queimada, Madrugada, Mata e
+Cerrado) trocam as cores de estado e ficam guardadas no navegador. Tela, busca, filtro e
+worktree aberta ficam na URL.
+
+As peças da interface estão em `web/ui.js` e `web/ui.css` e aparecem juntas em
+`/componentes.html`, com o painel rodando. A origem das silhuetas está em
+[`docs/arte.md`](docs/arte.md).
 
 ## config.json
 

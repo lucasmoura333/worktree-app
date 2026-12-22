@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type WorktreeInfo struct {
@@ -35,6 +36,9 @@ type WorktreeInfo struct {
 	MissingDeps   []string    `json:"missingDeps"`
 	LinkedDeps    []string    `json:"linkedDeps"`
 	Error         string      `json:"error,omitempty"`
+	// TouchedAt é a última atividade conhecida: o commit do HEAD ou a criação da
+	// worktree, o que for mais novo. O painel usa para dizer que está parada.
+	TouchedAt *time.Time `json:"touchedAt,omitempty"`
 }
 
 type RepoState struct {
@@ -211,6 +215,7 @@ func fillStatus(ctx context.Context, r *RepoConfig, main string, wi *WorktreeInf
 	} else {
 		wi.Dirty, wi.Upstream, wi.Ahead, wi.Behind = ownDirty(r, wi.Path, st), st.Upstream, st.Ahead, st.Behind
 		wi.Unpushed = unpushedCount(ctx, wi.Path)
+		wi.TouchedAt = touchedAt(ctx, wi.Path)
 	}
 	for _, item := range r.Copy {
 		rel := filepath.FromSlash(item)

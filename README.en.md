@@ -12,7 +12,7 @@ dependencies, listening only on `127.0.0.1`. Runs on Windows, Linux and WSL.
 
 > The UI itself is in Brazilian Portuguese.
 
-![worktree-app dashboard: the worktree in focus on the left, the queue by state on the right](docs/painel.png)
+![worktree-app dashboard: one tree crosses the three states and each worktree is a panel](docs/painel.png)
 
 The screens use the sample Vault in [`examples/`](examples/README.md).
 
@@ -156,10 +156,18 @@ and dependencies that are links to another folder.
 The app never commits, pushes or changes the remote. Its only remote operation
 is `git fetch`.
 
-One worktree is in focus and the others sit in a queue by state: needs you, in progress and
-up to date. The screens are Worktrees, Map (local graph of notes), Removed and Diagnostics.
-Five palettes (Palco, Street-Art, Neo Brutalism, Grunge and Frasurbane) swap the three state
-colours and are stored in the browser. Search and filters live in the URL.
+Each worktree is a panel, grouped by state: needs you, in progress and up to date. Clicking a
+panel opens that worktree and keeps the others in a queue at the side. The drawing repeats the
+text: a bare branch needs you, a budding one is in progress, a full crown is up to date and a
+stump was removed. Each repo has its own species, and the animal on the branch is the agent.
+
+The screens are Worktrees, Map, Removed and Diagnostics. The map draws the local graph of notes
+as a wood: each front is a tree, crowns are worktrees, leaves are savepoints and acorns are
+daily notes. Five palettes (Bebop, Queimada, Madrugada, Mata and Cerrado) swap the state
+colours and are stored in the browser. View, search, filter and open worktree live in the URL.
+
+The interface parts live in `web/ui.js` and `web/ui.css` and are shown together at
+`/componentes.html`. The origin of the silhouettes is in [`docs/arte.md`](docs/arte.md).
 
 ## Obsidian notes (optional)
 

@@ -71,7 +71,7 @@ func TestWebSmoke(t *testing.T) {
 	}
 	var missing []string
 	seen := 0
-	for _, f := range []string{"app.js", "graph.js", "md.js"} {
+	for _, f := range []string{"app.js", "graph.js", "md.js", "ui.js", "arte.js"} {
 		src, err := os.ReadFile(filepath.Join("web", f))
 		if err != nil {
 			t.Fatal(err)
@@ -99,7 +99,7 @@ func TestWebSmoke(t *testing.T) {
 		t.Log("node ausente: pulando node --check")
 		return
 	}
-	for _, f := range []string{"app.js", "graph.js", "md.js"} {
+	for _, f := range []string{"app.js", "graph.js", "md.js", "ui.js", "arte.js", "componentes.js"} {
 		if out, err := exec.Command(node, "--check", filepath.Join("web", f)).CombinedOutput(); err != nil {
 			t.Errorf("node --check %s: %v\n%s", f, err, out)
 		}

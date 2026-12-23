@@ -17,6 +17,11 @@ import (
 
 // TestMain isola o stateDir: nenhum teste grava em ~/.local/state real.
 func TestMain(m *testing.M) {
+	// Uma cópia deste binário faz o papel do worktree-app (ver hookBin).
+	if os.Getenv("WT_TEST_RUN_MAIN") == "1" {
+		main()
+		return
+	}
 	dir, err := os.MkdirTemp("", "wt-state-")
 	if err != nil {
 		panic(err)

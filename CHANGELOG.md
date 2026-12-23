@@ -7,6 +7,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em 
 ## [Não lançado]
 
 ### Corrigido
+- O hook dos agentes respeita o `stateDir` do `config.json` ao lado do executável, ou do
+  indicado em `hook --config`. Antes gravava sempre na pasta padrão e o painel não via os
+  estados. `WT_STATE_DIR` continua valendo primeiro no hook.
 - "Abrir pasta" funciona no Linux nativo, com `xdg-open`; antes todo Linux era tratado como
   WSL e o botão respondia erro 500 (#41).
 

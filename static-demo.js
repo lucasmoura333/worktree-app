@@ -109,6 +109,13 @@
     return json(resp);
   }
 
+  // Os horários do exemplo andam com o relógio, senão "há 4 min" viraria dias.
+  async function agents() {
+    const st = structuredClone(await load("api/agents.json"));
+    for (const a of st.agents) a.since = new Date(Date.now() - (new Date(a.ts) - new Date(a.since))).toISOString();
+    return st;
+  }
+
   window.fetch = async (input, init) => {
     const u = new URL(typeof input === "string" ? input : input.url, location.origin);
     if (!u.pathname.startsWith("/api/")) return realFetch(input, init);
@@ -117,6 +124,10 @@
     switch (u.pathname) {
       case "/api/state":
         return json(await load("api/state.json"));
+      case "/api/agents":
+        return json(await agents());
+      case "/api/diagnostico":
+        return json(await load("api/diagnostico.json"));
       case "/api/doc":
         return doc(u.searchParams.get("path"));
       case "/api/graph":

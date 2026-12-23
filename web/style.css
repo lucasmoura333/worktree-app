@@ -123,7 +123,7 @@ main {
 }
 .copa-arte > .arte {
   position: absolute;
-  right: -96px;
+  right: clamp(-190px, calc(50vw - 816px), -96px); /* em tela estreita a copa sai de cima do "em dia" */
   bottom: -66px;
   height: 336px;
 }
@@ -895,9 +895,6 @@ main {
 
 /* ---------- telas menores ---------- */
 @media (max-width: 1240px) {
-  .copa-arte > .arte {
-    right: -190px;
-  }
   #updated {
     display: none;
   }

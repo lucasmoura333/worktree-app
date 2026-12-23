@@ -4,286 +4,212 @@ import {
   Easing,
   Img,
   Sequence,
+  continueRender,
+  delayRender,
   interpolate,
-  spring,
   staticFile,
   useCurrentFrame,
-  useVideoConfig,
 } from "remotion";
+import bevan from "../../web/fonts/bevan-400.woff2";
+import zilla from "../../web/fonts/zilla-slab-500.woff2";
+import zillaBold from "../../web/fonts/zilla-slab-700.woff2";
+import arteJson from "../public/arte.json";
 
-// Paleta do tema Street-Art do próprio app.
-const INK = "#20211f";
-const PAPER = "#efebe1";
-const CARD = "#fffdf6";
-const LIME = "#d8ef5b";
-const ORANGE = "#ff5a2c";
-const BLUE = "#2548dc";
-const FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";
-const MONO = "'DejaVu Sans Mono', Menlo, monospace";
+// Mesmos planos, fontes e silhuetas do painel (web/ui.css, paleta Bebop).
+const INK = "#000";
+const TOM = {
+  voce: ["#c9b822", "#d8d279"],
+  anda: ["#6f7bf2", "#a4a6ff", "#d1cfff"],
+  dia: ["#d9dafb", "#e4e5fd"],
+} as const;
+type Tom = keyof typeof TOM;
+const CARTAZ = "Bevan, Rockwell, Georgia, serif";
+const TEXTO = "'Zilla Slab', Rockwell, Georgia, serif";
+const VAO = 10;
+
+const fontes = delayRender("fontes");
+Promise.all(
+  [
+    new FontFace("Bevan", `url(${bevan})`),
+    new FontFace("Zilla Slab", `url(${zilla})`, { weight: "400 600" }),
+    new FontFace("Zilla Slab", `url(${zillaBold})`, { weight: "700" }),
+  ].map((f) => f.load().then((x) => document.fonts.add(x))),
+).then(() => continueRender(fontes));
+
+// O corte do painel: rápido no meio, sem mola.
+const corte = (f: number, de = 0, dur = 14) =>
+  interpolate(f, [de, de + dur], [0, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: Easing.bezier(0.7, 0, 0.2, 1),
+  });
+
+const ARTE = arteJson as unknown as Record<string, [number, number, string]>;
+const Arte: React.FC<{ nome: string; style?: React.CSSProperties }> = ({ nome, style }) => {
+  const [w, h, d] = ARTE[nome];
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", overflow: "visible", ...style }}>
+      <path d={d} fill={INK} />
+    </svg>
+  );
+};
+
+// Entra cortando da direita; a cena anterior fica embaixo até ser coberta.
+const Corte: React.FC<{ primeiro?: boolean; children: React.ReactNode }> = ({ primeiro, children }) => {
+  const f = useCurrentFrame();
+  const t = primeiro ? 1 : corte(f);
+  return (
+    <AbsoluteFill style={{ clipPath: `inset(0 0 0 ${(1 - t) * 100}%)`, background: INK }}>
+      {children}
+      {t < 1 ? <div style={{ position: "absolute", top: 0, bottom: 0, width: 16, left: `${(1 - t) * 100}%`, background: INK }} /> : null}
+    </AbsoluteFill>
+  );
+};
 
 type Cam = { s: number; x: number; y: number };
+const S = (s: number, x: number, y: number): Cam => ({ s, x, y });
 
-// Imagem 2x (2560x1440) em quadro 1280x720 com zoom lento até um ponto.
+// Imagem 2x (2560x1440) em quadro 1280x720 com aproximação lenta até um ponto.
 const Shot: React.FC<{ src: string; from: Cam; to: Cam; dur: number }> = ({ src, from, to, dur }) => {
   const f = useCurrentFrame();
-  const t = interpolate(f, [0, dur], [0, 1], { extrapolateRight: "clamp", easing: Easing.inOut(Easing.cubic) });
-  const s = from.s + (to.s - from.s) * t;
-  const x = from.x + (to.x - from.x) * t;
-  const y = from.y + (to.y - from.y) * t;
+  const t = interpolate(f, [14, dur * 0.7], [0, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: Easing.inOut(Easing.cubic),
+  });
+  const v = (k: keyof Cam) => from[k] + (to[k] - from[k]) * t;
   return (
-    <AbsoluteFill style={{ overflow: "hidden", background: PAPER }}>
+    <AbsoluteFill style={{ overflow: "hidden", background: INK }}>
       <Img
         src={staticFile(src)}
-        style={{ width: 1280, height: 720, transformOrigin: `${x}px ${y}px`, transform: `scale(${s})` }}
+        style={{ width: 1280, height: 720, transformOrigin: `${v("x")}px ${v("y")}px`, transform: `scale(${v("s")})` }}
       />
     </AbsoluteFill>
   );
 };
 
-const Fade: React.FC<{ dur: number; children: React.ReactNode }> = ({ dur, children }) => {
+// Título em cartaz: a faixa preta corta o pé das letras, como no painel.
+type Texto = { tom: Tom; title: string; sub?: string; direita?: boolean };
+const Legenda: React.FC<Texto> = ({ tom, title, sub, direita }) => {
   const f = useCurrentFrame();
-  const o = interpolate(f, [0, 8, dur - 8, dur], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  return <AbsoluteFill style={{ opacity: o }}>{children}</AbsoluteFill>;
-};
-
-const Caption: React.FC<{ step: string; title: string; sub?: string }> = ({ step, title, sub }) => {
-  const f = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const k = spring({ frame: f - 6, fps, config: { damping: 14, stiffness: 120 } });
+  const a = corte(f, 8);
+  const b = corte(f, 13);
   return (
-    <div
-      style={{
-        position: "absolute",
-        left: 40,
-        bottom: 36,
-        maxWidth: 760,
-        transform: `translateY(${(1 - k) * 60}px) rotate(${(1 - k) * -2}deg)`,
-        opacity: k,
-        background: CARD,
-        border: `3px solid ${INK}`,
-        boxShadow: `8px 8px 0 ${INK}`,
-        padding: "16px 22px 18px",
-        fontFamily: FONT,
-        color: INK,
-      }}
-    >
-      <div
-        style={{
-          position: "absolute",
-          top: -18,
-          left: 16,
-          background: LIME,
-          border: `2px solid ${INK}`,
-          padding: "2px 10px",
-          fontFamily: MONO,
-          fontSize: 15,
-          fontWeight: 700,
-          transform: "rotate(-2deg)",
-        }}
-      >
-        {step}
+    <div style={{ position: "absolute", [direita ? "right" : "left"]: 0, bottom: 0, width: 760, color: INK, border: `0 solid ${INK}`, borderTopWidth: VAO, [direita ? "borderLeftWidth" : "borderRightWidth"]: VAO, background: INK, clipPath: `inset(0 ${(1 - a) * 100}% 0 0)` }}>
+      <div style={{ background: TOM[tom][0], height: 66, overflow: "hidden", padding: "12px 28px 0", font: `400 46px/1.2 ${CARTAZ}`, letterSpacing: "-0.02em", whiteSpace: "nowrap" }}>
+        {title}
       </div>
-      <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: -0.5, lineHeight: 1.1 }}>{title}</div>
-      {sub ? <div style={{ fontSize: 19, marginTop: 6, lineHeight: 1.35 }}>{sub}</div> : null}
+      {sub ? (
+        <div style={{ marginTop: VAO, background: TOM[tom][1], padding: "12px 28px 16px", font: `500 23px/1.3 ${TEXTO}`, clipPath: `inset(0 ${(1 - b) * 100}% 0 0)` }}>
+          {sub}
+        </div>
+      ) : null}
     </div>
   );
 };
 
-const Scene: React.FC<{
-  dur: number;
-  shots: { src: string; from: Cam; to: Cam }[];
-  step: string;
-  title: string;
-  sub?: string;
-}> = ({ dur, shots, step, title, sub }) => {
+type Plano = { src: string; from: Cam; to: Cam };
+const Scene: React.FC<Texto & { dur: number; shots: Plano[] }> = ({ dur, shots, ...leg }) => {
   const per = Math.floor(dur / shots.length);
   return (
-    <Fade dur={dur}>
+    <AbsoluteFill>
       {shots.map((s, i) => (
-        <Sequence key={s.src} from={i * per} durationInFrames={i === shots.length - 1 ? dur - i * per : per + 10}>
-          <CrossIn first={i === 0}>
+        <Sequence key={s.src} from={i * per}>
+          <Corte primeiro={i === 0}>
             <Shot {...s} dur={per} />
-          </CrossIn>
+          </Corte>
         </Sequence>
       ))}
-      <Caption step={step} title={title} sub={sub} />
-    </Fade>
+      <Legenda {...leg} />
+    </AbsoluteFill>
   );
 };
 
-const CrossIn: React.FC<{ first: boolean; children: React.ReactNode }> = ({ first, children }) => {
-  const f = useCurrentFrame();
-  const o = first ? 1 : interpolate(f, [0, 10], [0, 1], { extrapolateRight: "clamp" });
-  return <AbsoluteFill style={{ opacity: o }}>{children}</AbsoluteFill>;
-};
-
-const Intro: React.FC<{ dur: number }> = ({ dur }) => {
-  const f = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const a = spring({ frame: f, fps, config: { damping: 13 } });
-  const b = spring({ frame: f - 10, fps, config: { damping: 13 } });
-  const c = spring({ frame: f - 22, fps, config: { damping: 15 } });
+const Faixa: React.FC<{ cor: string; de: number; style: React.CSSProperties; children?: React.ReactNode }> = ({ cor, de, style, children }) => {
+  const t = corte(useCurrentFrame(), de);
   return (
-    <Fade dur={dur}>
-      <AbsoluteFill style={{ background: PAPER, fontFamily: FONT, color: INK }}>
-        <div
-          style={{
-            position: "absolute",
-            right: -60,
-            top: 70,
-            width: 700,
-            transform: `translateX(${(1 - c) * 300}px) rotate(${-4 + (1 - c) * 6}deg)`,
-            border: `3px solid ${INK}`,
-            boxShadow: `12px 12px 0 ${INK}`,
-            opacity: c,
-          }}
-        >
-          <Img src={staticFile("cards-street.png")} style={{ width: "100%", display: "block" }} />
-        </div>
-        <div style={{ position: "absolute", left: 70, top: 190, transform: `translateY(${(1 - a) * 40}px)`, opacity: a }}>
-          <div
-            style={{
-              display: "inline-block",
-              background: LIME,
-              border: `2px solid ${INK}`,
-              padding: "4px 12px",
-              fontFamily: MONO,
-              fontSize: 18,
-              fontWeight: 700,
-              transform: "rotate(-2deg)",
-            }}
-          >
-            git worktrees · Obsidian · Go
-          </div>
-          <div style={{ fontSize: 96, fontWeight: 900, letterSpacing: -3, lineHeight: 0.95, marginTop: 22 }}>
-            worktree
-            <span style={{ color: ORANGE }}>-</span>
-            app
-          </div>
-        </div>
-        <div
-          style={{
-            position: "absolute",
-            left: 74,
-            top: 410,
-            width: 520,
-            fontSize: 28,
-            lineHeight: 1.3,
-            transform: `translateY(${(1 - b) * 40}px)`,
-            opacity: b,
-          }}
-        >
-          Várias tarefas em paralelo, <b>uma tela</b> para criar, acompanhar e remover worktrees sem medo.
-        </div>
-      </AbsoluteFill>
-    </Fade>
+    <div style={{ position: "absolute", overflow: "hidden", background: cor, color: INK, clipPath: `inset(0 ${(1 - t) * 100}% 0 0)`, ...style }}>{children}</div>
   );
 };
 
-const THEMES = [
-  ["cards-street.png", "Street-Art"],
-  ["cards-neo.png", "Neo Brutalismo"],
-  ["cards-grunge.png", "Grunge"],
-  ["cards-frasurbane.png", "Frasurbane"],
+const Intro: React.FC = () => {
+  const f = useCurrentFrame();
+  const letra: React.CSSProperties = { font: `400 170px/1 ${CARTAZ}`, letterSpacing: "-0.03em", padding: "24px 0 0 44px", whiteSpace: "nowrap" };
+  const voo = interpolate(f, [22, 60], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
+  return (
+    <AbsoluteFill style={{ background: INK }}>
+      <Faixa cor={TOM.voce[0]} de={0} style={{ left: 0, top: 0, width: 1280, height: 176 }}>
+        <div style={letra}>worktree</div>
+      </Faixa>
+      <Faixa cor={TOM.anda[0]} de={5} style={{ left: 0, top: 186, width: 640, height: 176 }}>
+        <div style={letra}>app</div>
+      </Faixa>
+      <Faixa cor={TOM.anda[1]} de={10} style={{ left: 0, top: 372, width: 640, height: 348 }}>
+        <div style={{ padding: "34px 40px 0 48px", font: `700 38px/1.25 ${TEXTO}` }}>
+          Várias tarefas em paralelo, uma tela para criar, acompanhar e remover git worktrees.
+        </div>
+      </Faixa>
+      <Faixa cor={TOM.dia[0]} de={8} style={{ left: 650, top: 186, width: 630, height: 534 }}>
+        <Arte nome="figueira" style={{ width: 760, left: -40, bottom: -26 }} />
+      </Faixa>
+      <Arte nome="beija" style={{ width: 150, left: 470 + (1 - voo) * 900, top: 214 - (1 - voo) * 160 }} />
+    </AbsoluteFill>
+  );
+};
+
+const PALETAS = [
+  ["quadros-queimada.png", "Queimada"],
+  ["quadros-madrugada.png", "Madrugada"],
+  ["quadros-mata.png", "Mata"],
+  ["quadros-cerrado.png", "Cerrado"],
 ] as const;
 
-const Themes: React.FC<{ dur: number }> = ({ dur }) => {
+const Paletas: React.FC = () => {
   const f = useCurrentFrame();
-  const { fps } = useVideoConfig();
   return (
-    <Fade dur={dur}>
-      <AbsoluteFill style={{ background: PAPER, fontFamily: FONT, color: INK }}>
-        <div style={{ position: "absolute", left: 60, top: 34, fontSize: 40, fontWeight: 900, letterSpacing: -1 }}>
-          Quatro modelos visuais
-        </div>
-        {THEMES.map(([src, name], i) => {
-          const k = spring({ frame: f - 6 - i * 7, fps, config: { damping: 14 } });
-          const col = i % 2;
-          const row = Math.floor(i / 2);
-          return (
-            <div
-              key={src}
-              style={{
-                position: "absolute",
-                left: 60 + col * 590,
-                top: 110 + row * 300,
-                width: 560,
-                border: `3px solid ${INK}`,
-                boxShadow: `7px 7px 0 ${INK}`,
-                background: CARD,
-                transform: `scale(${0.85 + 0.15 * k}) rotate(${(i % 2 ? 1 : -1) * (1 - k) * 4}deg)`,
-                opacity: k,
-              }}
-            >
-              <Img src={staticFile(src)} style={{ width: "100%", height: 236, objectFit: "cover", display: "block" }} />
-              <div
-                style={{
-                  borderTop: `3px solid ${INK}`,
-                  padding: "6px 12px",
-                  fontFamily: MONO,
-                  fontSize: 16,
-                  fontWeight: 700,
-                  background: i === 0 ? LIME : CARD,
-                }}
-              >
-                {name}
-              </div>
-            </div>
-          );
-        })}
-      </AbsoluteFill>
-    </Fade>
+    <AbsoluteFill style={{ background: INK }}>
+      {PALETAS.map(([src, nome], i) => {
+        const t = corte(f, 6 + i * 7);
+        return (
+          <div key={src} style={{ position: "absolute", left: (i % 2) * 645, top: Math.floor(i / 2) * 320, width: 635, height: 310, overflow: "hidden", clipPath: `inset(0 0 0 ${(1 - t) * 100}%)` }}>
+            <Img src={staticFile(src)} style={{ width: 635, display: "block", marginTop: -32 }} />
+            <div style={{ position: "absolute", right: 0, bottom: 0, background: INK, color: "#fff", padding: "8px 18px", font: `400 22px/1.2 ${CARTAZ}` }}>{nome}</div>
+          </div>
+        );
+      })}
+      <div style={{ position: "absolute", left: 28, bottom: 20, color: "#fff", font: `400 34px/1.2 ${CARTAZ}` }}>Cinco paletas, o mesmo desenho</div>
+    </AbsoluteFill>
   );
 };
 
-const Outro: React.FC<{ dur: number }> = ({ dur }) => {
-  const f = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const k = spring({ frame: f, fps, config: { damping: 14 } });
-  const lines = [
-    ["examples/vault", "Vault de exemplo com kanbans, savepoints e anexos"],
-    ["hooks", "Claude Code, Codex e opencode no mesmo painel"],
-    ["127.0.0.1", "só local; nada de push, só git fetch"],
-    ["MIT", "github.com/lucasmoura333/worktree-app"],
-  ];
+const Outro: React.FC = () => {
+  const linhas = [
+    ["Claude Code, Codex, opencode e agy no mesmo painel", TOM.voce[1]],
+    ["Só em 127.0.0.1: nada de push, só git fetch", TOM.anda[1]],
+    ["MIT, em github.com/lucasmoura333/worktree-app", TOM.dia[1]],
+  ] as const;
+  const letra: React.CSSProperties = { font: `400 104px/1 ${CARTAZ}`, letterSpacing: "-0.03em", padding: "30px 0 0 44px", whiteSpace: "nowrap" };
   return (
-    <Fade dur={dur + 8}>
-      <AbsoluteFill style={{ background: INK, color: PAPER, fontFamily: FONT, padding: 80 }}>
-        <div style={{ fontSize: 80, fontWeight: 900, letterSpacing: -2.5, transform: `translateY(${(1 - k) * 30}px)`, opacity: k }}>
-          Branch out.
-          <br />
-          <span style={{ color: LIME }}>Stay connected.</span>
-        </div>
-        <div style={{ marginTop: 44 }}>
-          {lines.map(([tag, text], i) => {
-            const kk = spring({ frame: f - 12 - i * 6, fps, config: { damping: 15 } });
-            return (
-              <div key={tag} style={{ display: "flex", alignItems: "center", gap: 18, marginTop: 14, opacity: kk, transform: `translateX(${(1 - kk) * -30}px)` }}>
-                <span
-                  style={{
-                    background: i === 2 ? ORANGE : i === 1 ? BLUE : LIME,
-                    color: i === 0 ? INK : "#fff",
-                    fontFamily: MONO,
-                    fontWeight: 700,
-                    fontSize: 18,
-                    padding: "3px 10px",
-                    minWidth: 150,
-                    textAlign: "center",
-                  }}
-                >
-                  {tag}
-                </span>
-                <span style={{ fontSize: 26 }}>{text}</span>
-              </div>
-            );
-          })}
-        </div>
-      </AbsoluteFill>
-    </Fade>
+    <AbsoluteFill style={{ background: INK }}>
+      <Faixa cor={TOM.voce[0]} de={4} style={{ left: 0, top: 0, width: 1280, height: 124 }}>
+        <div style={letra}>Branch out.</div>
+      </Faixa>
+      <Faixa cor={TOM.anda[0]} de={9} style={{ left: 0, top: 134, width: 1280, height: 124 }}>
+        <div style={letra}>Stay connected.</div>
+      </Faixa>
+      <Faixa cor={TOM.dia[0]} de={12} style={{ left: 800, top: 268, width: 480, height: 452 }}>
+        <Arte nome="seca" style={{ height: 430, left: 70, bottom: -10 }} />
+        <Arte nome="corvo" style={{ height: 120, left: 60, top: 26 }} />
+      </Faixa>
+      {linhas.map(([texto, cor], i) => (
+        <Faixa key={texto} cor={cor} de={16 + i * 6} style={{ left: 0, top: 268 + i * 154, width: 790, height: 144, display: "flex", alignItems: "center" }}>
+          <div style={{ paddingLeft: 48, font: `700 30px/1.25 ${TEXTO}` }}>{texto}</div>
+        </Faixa>
+      ))}
+    </AbsoluteFill>
   );
 };
 
-// Linha do tempo (frames a 30 fps).
 // Quadros do terminal (public/term, gerados por scripts/terminal-frames.py a
 // partir de um tmux real numa worktree de exemplo). Cada número é quanto o
 // quadro fica na tela, em unidades de TERM_UNIT frames.
@@ -291,11 +217,9 @@ const TERM_HOLDS = [3, 1, 1, 1, 1, 1, 5, 1, 1, 1, 1, 1, 1, 1, 5, 1, 1, 6];
 const TERM_UNIT = 4;
 const TERM_LEN = TERM_HOLDS.reduce((a, b) => a + b, 0) * TERM_UNIT;
 
-const TerminalScene: React.FC<{ dur: number; step: string; title: string; sub?: string }> = ({ dur, step, title, sub }) => {
+const TerminalScene: React.FC<Texto> = (leg) => {
   const f = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const k = spring({ frame: f - 4, fps, config: { damping: 15, stiffness: 110 } });
-  const t = Math.max(0, f - 14);
+  const t = Math.max(0, f - 16);
   let acc = 0;
   let idx = TERM_HOLDS.length - 1;
   for (let i = 0; i < TERM_HOLDS.length; i++) {
@@ -305,168 +229,57 @@ const TerminalScene: React.FC<{ dur: number; step: string; title: string; sub?: 
       break;
     }
   }
-  const src = `term/term-${String(idx).padStart(2, "0")}.png`;
   return (
-    <Fade dur={dur}>
-      <AbsoluteFill style={{ background: PAPER }}>
-        <Img src={staticFile("agents-menu.png")} style={{ width: 1280, height: 720, filter: "blur(6px) brightness(0.8)" }} />
-        <div
-          style={{
-            position: "absolute",
-            left: 90,
-            top: 70,
-            width: 1100,
-            transform: `translateY(${(1 - k) * 420}px) rotate(${(1 - k) * 3}deg)`,
-          }}
-        >
-          <Img src={staticFile(src)} style={{ width: 1100 }} />
-        </div>
-        <Caption step={step} title={title} sub={sub} />
-      </AbsoluteFill>
-    </Fade>
+    <AbsoluteFill style={{ background: TOM.voce[0] }}>
+      <Arte nome="seca" style={{ height: 420, right: 40, bottom: -10 }} />
+      <Img src={staticFile(`term/term-${String(idx).padStart(2, "0")}.png`)} style={{ position: "absolute", left: 90, top: 60, width: 1100 }} />
+      <Legenda {...leg} />
+    </AbsoluteFill>
   );
 };
 
-const S = (s: number, x: number, y: number): Cam => ({ s, x, y });
+// Linha do tempo (frames a 30 fps).
 type Part = { dur: number; el: (dur: number) => React.ReactNode };
+const cena = (dur: number, tom: Tom, title: string, sub: string, shots: Plano[], direita = false): Part => ({
+  dur,
+  el: (d) => <Scene dur={d} tom={tom} title={title} sub={sub} shots={shots} direita={direita} />,
+});
 const PARTS: Part[] = [
-  { dur: 90, el: (d) => <Intro dur={d} /> },
-  {
-    dur: 150,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="01 · mural"
-        title="Um card por worktree"
-        sub="Agrupado por frente: alterações, upstream, .env faltando e o último savepoint."
-        shots={[
-          { src: "cards-street.png", from: S(1, 640, 360), to: S(1.45, 420, 330) },
-          { src: "cards-street-2.png", from: S(1.15, 420, 330), to: S(1.5, 430, 300) },
-        ]}
-      />
-    ),
-  },
-  {
-    dur: 120,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="02 · criar"
-        title="Uma feature, vários repos"
-        sub="Worktree, .env copiado, porta do Docker e prévia antes de criar."
-        shots={[{ src: "create.png", from: S(1, 640, 300), to: S(1.3, 640, 330) }]}
-      />
-    ),
-  },
-  {
-    dur: 150,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="03 · agentes"
-        title="Quem trabalha e quem espera você"
-        sub="Hooks do Claude Code, Codex e opencode marcam o estado de cada sessão no card."
-        shots={[
-          { src: "agents-bar.png", from: S(1, 640, 360), to: S(1.9, 700, 40) },
-          { src: "agents-waiting.png", from: S(1.1, 420, 150), to: S(1.4, 420, 120) },
-        ]}
-      />
-    ),
-  },
-  {
-    dur: 90,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="04 · terminal"
-        title="Abrir ou retomar um agente"
-        sub="Pelo próprio card: terminal, agente novo ou a última sessão."
-        shots={[{ src: "agents-menu.png", from: S(1, 640, 360), to: S(1.5, 470, 330) }]}
-      />
-    ),
-  },
-  {
-    dur: 30 + TERM_LEN,
-    el: (d) => (
-      <TerminalScene
-        dur={d}
-        step="04 · terminal"
-        title="Já na worktree certa"
-        sub="Uma aba nova no Windows Terminal, dentro da worktree e da branch."
-      />
-    ),
-  },
-  {
-    dur: 150,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="05 · comparar"
-        title="Diff entre worktrees"
-        sub="Contra a base, com o que não foi commitado, ou contra outra worktree. Só leitura."
-        shots={[
-          { src: "diff-base.png", from: S(1, 640, 360), to: S(1.2, 120, 250) },
-          { src: "diff-file.png", from: S(1.15, 120, 300), to: S(1.4, 120, 330) },
-        ]}
-      />
-    ),
-  },
-  {
-    dur: 110,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="06 · snapshots"
-        title="Um retrato antes de mexer"
-        sub="Patch, arquivos novos e commits fora do remoto. Segredos e deps ficam de fora."
-        shots={[{ src: "snapshots.png", from: S(1, 640, 360), to: S(1.35, 110, 300) }]}
-      />
-    ),
-  },
-  {
-    dur: 120,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="07 · savepoints"
-        title="O contexto vem junto"
-        sub="O frontmatter do savepoint liga a worktree à frente, sem copiar nada à mão."
-        shots={[{ src: "reader-savepoint.png", from: S(1, 640, 360), to: S(1.35, 330, 380) }]}
-      />
-    ),
-  },
-  {
-    dur: 120,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="08 · leitor"
-        title="Notas com imagens e anexos"
-        sub="SVG, PDF, CSV e link quebrado marcado, tudo dentro do escopo do Vault."
-        shots={[
-          { src: "reader-fluxo.png", from: S(1, 640, 360), to: S(1.3, 640, 280) },
-          { src: "reader-fluxo-anexos.png", from: S(1.1, 640, 500), to: S(1.35, 640, 560) },
-        ]}
-      />
-    ),
-  },
-  {
-    dur: 120,
-    el: (d) => (
-      <Scene
-        dur={d}
-        step="09 · mapa"
-        title="Grafo local das notas"
-        sub="Frente → worktree → savepoint, no estilo do Obsidian."
-        shots={[
-          { src: "map.png", from: S(1, 640, 360), to: S(1.35, 760, 300) },
-          { src: "map-kanban.png", from: S(1.15, 1000, 330), to: S(1.4, 1000, 300) },
-        ]}
-      />
-    ),
-  },
-  { dur: 120, el: (d) => <Themes dur={d} /> },
-  { dur: 120, el: (d) => <Outro dur={d} /> },
+  { dur: 90, el: () => <Intro /> },
+  cena(160, "voce", "Primeiro, o que pede você", "Cada worktree é um quadro. Galho seco pede você, copa fina está em andamento, copa cheia está em dia.", [
+    { src: "quadros.png", from: S(1, 640, 360), to: S(1.3, 0, 60) },
+    { src: "quadros-2.png", from: S(1, 640, 0), to: S(1.15, 1280, 0) },
+  ]),
+  cena(120, "voce", "Uma aberta, o resto na fila", "Estado do git, notas, agente e ações da worktree em foco.", [
+    { src: "foco.png", from: S(1, 640, 360), to: S(1.1, 1280, 0) },
+  ]),
+  cena(120, "anda", "Uma feature, vários repos", "Worktree, .env copiado e o plano na tela antes de criar.", [
+    { src: "criar.png", from: S(1, 640, 0), to: S(1.2, 1280, 0) },
+  ]),
+  cena(90, "voce", "Abrir ou retomar um agente", "Terminal, agente novo ou a última sessão.", [
+    { src: "foco-mais.png", from: S(1, 0, 0), to: S(1.2, 0, 480) },
+  ], true),
+  { dur: 30 + TERM_LEN, el: () => <TerminalScene tom="voce" title="Já na worktree certa" sub="Uma aba nova do terminal, na pasta e na branch dela." /> },
+  cena(150, "dia", "Comparar worktrees", "Contra a base, com o que não foi commitado, ou contra outra worktree. Só leitura.", [
+    { src: "comparar.png", from: S(1, 640, 0), to: S(1.15, 1280, 0) },
+    { src: "comparar-arquivo.png", from: S(1, 640, 0), to: S(1.2, 200, 0) },
+  ]),
+  cena(100, "dia", "Um retrato antes de mexer", "Snapshot do patch, dos arquivos novos e dos commits locais. Segredos ficam de fora.", [
+    { src: "snapshots.png", from: S(1, 640, 0), to: S(1.2, 1280, 0) },
+  ]),
+  cena(110, "dia", "O contexto vem junto", "O savepoint do Obsidian fica ligado à worktree e à frente.", [
+    { src: "leitor-savepoint.png", from: S(1, 640, 0), to: S(1.2, 200, 0) },
+  ]),
+  cena(120, "dia", "Notas com imagens e anexos", "SVG, PDF e CSV abrem no próprio painel.", [
+    { src: "leitor-fluxo.png", from: S(1, 640, 0), to: S(1.15, 200, 0) },
+    { src: "leitor-anexos.png", from: S(1, 640, 0), to: S(1.15, 200, 0) },
+  ]),
+  cena(140, "anda", "O mapa é um bosque", "Cada frente é uma árvore, a worktree é a copa e o savepoint é a folha.", [
+    { src: "mapa.png", from: S(1, 640, 0), to: S(1.15, 300, 0) },
+    { src: "mapa-2.png", from: S(1, 640, 0), to: S(1.15, 300, 0) },
+  ]),
+  { dur: 110, el: () => <Paletas /> },
+  { dur: 120, el: () => <Outro /> },
 ];
 
 export const TOTAL = PARTS.reduce((n, p) => n + p.dur, 0);
@@ -474,13 +287,14 @@ export const TOTAL = PARTS.reduce((n, p) => n + p.dur, 0);
 export const Demo: React.FC = () => {
   let at = 0;
   return (
-    <AbsoluteFill style={{ background: PAPER }}>
+    <AbsoluteFill style={{ background: INK }}>
       {PARTS.map((p, i) => {
         const from = at;
         at += p.dur;
+        // 14 frames a mais: a cena seguinte corta por cima desta.
         return (
-          <Sequence key={i} from={from} durationInFrames={p.dur}>
-            {p.el(p.dur)}
+          <Sequence key={i} from={from} durationInFrames={p.dur + (i < PARTS.length - 1 ? 14 : 0)}>
+            <Corte primeiro={i === 0}>{p.el(p.dur)}</Corte>
           </Sequence>
         );
       })}

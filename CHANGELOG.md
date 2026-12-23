@@ -6,6 +6,11 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em 
 
 ## [Não lançado]
 
+## [0.5.0] - 2026-12-23
+
+Layout novo em todas as telas, "Abrir pasta" no Linux nativo e binários prontos para baixar
+em cada versão.
+
 ### Alterado
 - Layout novo em todas as telas. As worktrees são quadros separados por estado (pedem você,
   em andamento, em dia); clicar abre uma e deixa as outras numa fila ao lado. Diagnóstico
@@ -22,15 +27,23 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em 
 - "Terminal" abre direto mesmo com agente vivo na worktree; a confirmação continua ao abrir
   outro agente.
 - A prévia (`-demo` e online) mostra agentes de exemplo.
+- GIF, vídeo e imagem de compartilhamento refeitos com o layout novo.
+  `video/scripts/sandbox.sh` monta o cenário das capturas.
+
+### Adicionado
+- Publicação automática: enviar uma tag `vX.Y.Z` testa, compila e publica a release com
+  `wt-street-linux`, `wt-street.exe` e `SHA256SUMS` (#53).
+- `scripts/test-wsl.sh` roda a validação num WSL real (#46, #52). O resultado ainda não foi
+  registrado (#44).
 
 ### Corrigido
 - Na prévia online, clicar numa nota abre o leitor em vez do link `obsidian://`.
-### Corrigido
+- Em janelas de até 1400 px, a árvore do topo não cobre mais o texto "em dia".
 - O hook dos agentes respeita o `stateDir` do `config.json` ao lado do executável, ou do
   indicado em `hook --config`. Antes gravava sempre na pasta padrão e o painel não via os
-  estados. `WT_STATE_DIR` continua valendo primeiro no hook.
+  estados. `WT_STATE_DIR` continua valendo primeiro no hook (#50).
 - "Abrir pasta" funciona no Linux nativo, com `xdg-open`; antes todo Linux era tratado como
-  WSL e o botão respondia erro 500 (#41).
+  WSL e o botão respondia erro 500 (#41, #49).
 
 ## [0.4.0] - 2026-12-12
 

@@ -91,6 +91,19 @@ O editor usa o `code` do WSL e "Abrir pasta" converte o caminho com
 go test ./...    # usa repositórios git temporários, nunca os reais
 ```
 
+### Publicar uma versão
+
+Com a seção da versão no `CHANGELOG.md` já na `main`, envie a tag:
+
+```sh
+git tag -a v0.5.0 -m v0.5.0 && git push origin v0.5.0
+```
+
+O workflow [`release`](.github/workflows/release.yml) roda os testes, compila
+`wt-street-linux` e `wt-street.exe` (amd64), gera o `SHA256SUMS` e cria a release com as
+notas do CHANGELOG. Sem a seção da versão, ele para antes de publicar.
+`scripts/build-release.sh` gera os mesmos arquivos em `dist/`.
+
 ### Diferenças entre sistemas
 
 A matriz completa (o que tem teste, o que é limitação e o que ainda está pendente) fica em

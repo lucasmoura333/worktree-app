@@ -98,7 +98,8 @@ A matriz completa (o que tem teste, o que é limitação e o que ainda está pen
 
 - **Terminal (`>_`)**: liga sozinho só no WSL. No Linux nativo e no Windows fica desligado
   até você preencher `terminal`.
-- **Abrir no Explorer**: usa `wslpath`, que só existe no WSL; no Linux nativo dá erro.
+- **Abrir pasta**: usa o Explorer no Windows e no WSL, e `xdg-open` (pacote `xdg-utils`) no
+  Linux nativo.
 - **Subcomando `run`**: só no Linux e no WSL.
 - **Agentes**: a varredura usa `/proc`. No Windows só aparecem agentes com o hook instalado.
 - **Permissões**: `0700`/`0600` nos arquivos de estado valem no Linux e no WSL; no Windows

@@ -91,8 +91,8 @@ type Config struct {
 	DateFormat        string        `json:"dateFormat"`
 	Editor            []string      `json:"editor"`
 	Repos             []RepoConfig  `json:"repos"`
-	// StateDir guarda registros dos agentes e snapshots. Padrão igual ao do
-	// subcomando hook (WT_STATE_DIR ou ~/.local/state/worktree-app).
+	// StateDir guarda registros dos agentes e snapshots. O subcomando hook lê
+	// este campo (hookStateDir); o padrão dos dois é defaultStateDir.
 	StateDir string `json:"stateDir,omitempty"`
 	// Distro do WSL usada pelo terminal (padrão: $WSL_DISTRO_NAME).
 	Distro string `json:"distro,omitempty"`
@@ -133,14 +133,36 @@ func loadConfig(path string) (*Config, error) {
 	if c.Vault != nil && c.Vault.Docs != "" && !filepath.IsAbs(c.Vault.Docs) {
 		c.Vault.Docs = filepath.Join(filepath.Dir(path), c.Vault.Docs)
 	}
-	if c.StateDir != "" && !filepath.IsAbs(c.StateDir) {
-		c.StateDir = filepath.Join(filepath.Dir(path), c.StateDir)
-	}
+	c.StateDir = resolveStateDir(path, c.StateDir)
 	applyDefaults(&c)
 	if err := c.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &c, nil
+}
+
+// resolveStateDir deixa o stateDir relativo à pasta do config; vazio fica vazio.
+func resolveStateDir(cfgPath, dir string) string {
+	if dir == "" || filepath.IsAbs(dir) {
+		return dir
+	}
+	return filepath.Join(filepath.Dir(cfgPath), dir)
+}
+
+// readConfigStateDir lê só o stateDir, sem validar o resto: o hook não pode
+// depender de o root existir. "" se não houver ou se o arquivo não for legível.
+func readConfigStateDir(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var c struct {
+		StateDir string `json:"stateDir"`
+	}
+	if json.Unmarshal(stripJSONC(b), &c) != nil {
+		return ""
+	}
+	return resolveStateDir(path, c.StateDir)
 }
 
 func applyDefaults(c *Config) {

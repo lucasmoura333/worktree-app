@@ -21,8 +21,12 @@ conhecido e aceito · **pendente** = ainda sem evidência.
 
 - **Terminal (`>_`)**: o padrão só liga no WSL com distro conhecida. No Linux nativo fica
   desligado até você preencher `terminal` na configuração.
-- **Abrir no Explorer**: converte o caminho com `wslpath`, que só existe no WSL. No Linux
-  nativo a chamada responde erro 500.
+- **Abrir pasta**: Explorer no Windows; no WSL também, com o caminho convertido por
+  `wslpath`; no Linux nativo, `xdg-open` (sem o `xdg-utils` instalado, responde erro 500
+  dizendo o que falta). O WSL é reconhecido pelo kernel (`microsoft` no release) ou por
+  `WSL_DISTRO_NAME`. **teste**: `TestIsWSL`, `TestOpenFolderNativeLinux` e
+  `TestOpenFolderWSL`, com kernel e comandos simulados, e `TestFolderCommandWindows` no CI;
+  em WSL real segue **pendente** (#44).
 - **Subcomando `run`**: só existe no Linux/WSL; no Windows avisa e sai.
 - **Agentes sem hook**: dependem de `/proc`. Sem ele (Windows) só os que instalaram o hook
   aparecem.
@@ -34,6 +38,7 @@ conhecido e aceito · **pendente** = ainda sem evidência.
 ```sh
 go vet ./... && go test -count=1 ./...     # na máquina
 scripts/test-arch.sh                       # container Arch, usuário comum
+scripts/test-wsl.sh                        # dentro de um WSL (ext4 e /mnt/c)
 ```
 
 Ambientes registrados: CachyOS com `linux-cachyos` 7.3.8-1 e git 2.56.1 (suíte verde em

@@ -76,8 +76,7 @@ func (p hookPayload) event() string {
 }
 
 // defaultStateDir: WT_STATE_DIR, senão $XDG_STATE_HOME/worktree-app, senão
-// ~/.local/state/worktree-app. O hook roda sem config, então config e hook
-// precisam chegar no mesmo lugar por esse caminho.
+// ~/.local/state/worktree-app. Vale quando o config não define stateDir.
 func defaultStateDir() string {
 	if d := os.Getenv("WT_STATE_DIR"); d != "" {
 		return d
@@ -90,6 +89,24 @@ func defaultStateDir() string {
 		return filepath.Join(os.TempDir(), "worktree-app")
 	}
 	return filepath.Join(home, ".local", "state", "worktree-app")
+}
+
+// hookStateDir acha a pasta que o painel lê: WT_STATE_DIR, senão o stateDir do
+// config (--config ou o config.json ao lado do executável), senão o padrão. O
+// config.json da pasta atual não conta: o hook roda na pasta do agente, e lá
+// ele seria de outro projeto. Config ilegível cai no padrão, sem erro.
+func hookStateDir(cfgPath string) string {
+	if os.Getenv("WT_STATE_DIR") == "" {
+		if cfgPath == "" {
+			cfgPath = exeConfigPath()
+		}
+		if cfgPath != "" {
+			if d := readConfigStateDir(cfgPath); d != "" {
+				return d
+			}
+		}
+	}
+	return defaultStateDir()
 }
 
 // hookState traduz o evento do agente no estado do painel; "" = ignorar.
@@ -138,6 +155,7 @@ func runHook(args []string, stdin io.Reader, now time.Time) {
 	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	agent := fs.String("agent", "", "claude | codex | opencode | agy")
+	cfgPath := fs.String("config", "", "config.json do painel (padrão: ao lado do executável)")
 	if fs.Parse(args) != nil || !knownAgents[*agent] {
 		return
 	}
@@ -177,7 +195,7 @@ func runHook(args []string, stdin io.Reader, now time.Time) {
 	if cwd == "" || !filepath.IsAbs(cwd) {
 		return
 	}
-	dir := filepath.Join(defaultStateDir(), "agents")
+	dir := filepath.Join(hookStateDir(*cfgPath), "agents")
 	if os.MkdirAll(dir, 0o700) != nil {
 		return
 	}

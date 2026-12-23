@@ -70,6 +70,19 @@ The editor uses WSL's `code`, and "Open folder" converts the path with
 go test ./...    # uses temporary git repositories, never your real ones
 ```
 
+### Publishing a version
+
+With the version's section in `CHANGELOG.md` already on `main`, push the tag:
+
+```sh
+git tag -a v0.5.0 -m v0.5.0 && git push origin v0.5.0
+```
+
+The [`release`](.github/workflows/release.yml) workflow runs the tests, builds
+`wt-street-linux` and `wt-street.exe` (amd64), generates `SHA256SUMS` and creates the
+release with the CHANGELOG notes. Without that section it stops before publishing.
+`scripts/build-release.sh` produces the same files in `dist/`.
+
 ### Differences between systems
 
 The full matrix (what has tests, what is a known limitation, what is still pending) is in
@@ -77,7 +90,8 @@ The full matrix (what has tests, what is a known limitation, what is still pendi
 
 - **Terminal (`>_`)**: enabled by default only on WSL. On native Linux and Windows it stays
   off until you set `terminal`.
-- **Open in Explorer**: uses `wslpath`, which only exists on WSL; on native Linux it errors.
+- **Open folder**: uses Explorer on Windows and WSL, and `xdg-open` (`xdg-utils` package) on
+  native Linux.
 - **`run` subcommand**: Linux and WSL only.
 - **Agents**: discovery scans `/proc`. On Windows only agents with the hook installed show up.
 - **Permissions**: `0700`/`0600` on state files apply on Linux and WSL; on Windows the

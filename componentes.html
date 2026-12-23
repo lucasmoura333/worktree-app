@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Componentes do painel</title>
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="componentes.css" />
+  </head>
+  <body data-cores="bebop">
+    <a class="skip" href="#main">Ir para o conteúdo</a>
+    <svg class="defs" width="0" height="0" aria-hidden="true">
+      <filter id="gasto" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.13 0.06" numOctaves="4" seed="7" result="r" />
+        <feColorMatrix in="r" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -14 10" result="m" />
+        <feComposite in="SourceGraphic" in2="m" operator="in" />
+      </filter>
+    </svg>
+    <header class="topo" data-tom="preto">
+      <a class="brand" href="/">worktree</a>
+      <strong>Componentes</strong>
+      <span id="cores" class="cores" role="group" aria-label="Cores"></span>
+    </header>
+    <main id="main" tabindex="-1"></main>
+    <script src="arte.js"></script>
+    <script src="ui.js"></script>
+    <script src="componentes.js"></script>
+  </body>
+</html>

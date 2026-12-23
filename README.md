@@ -98,7 +98,8 @@ A matriz completa (o que tem teste, o que é limitação e o que ainda está pen
 
 - **Terminal (`>_`)**: liga sozinho só no WSL. No Linux nativo e no Windows fica desligado
   até você preencher `terminal`.
-- **Abrir no Explorer**: usa `wslpath`, que só existe no WSL; no Linux nativo dá erro.
+- **Abrir pasta**: usa o Explorer no Windows e no WSL, e `xdg-open` (pacote `xdg-utils`) no
+  Linux nativo.
 - **Subcomando `run`**: só no Linux e no WSL.
 - **Agentes**: a varredura usa `/proc`. No Windows só aparecem agentes com o hook instalado.
 - **Permissões**: `0700`/`0600` nos arquivos de estado valem no Linux e no WSL; no Windows
@@ -194,7 +195,7 @@ Aceita comentários `//`. Veja [`config.example.json`](config.example.json).
 | `tasksDir`, `workspaceTemplate`, `editor` | pasta de tasks, modelo de `.code-workspace` e comando do editor |
 | `vault` | opcional: notas no Obsidian (abaixo) |
 | `reader` | opcional: leitor de notas (abaixo) |
-| `stateDir` | registros dos agentes e snapshots (padrão `$WT_STATE_DIR` ou `~/.local/state/worktree-app`) |
+| `stateDir` | registros dos agentes e snapshots (padrão `$WT_STATE_DIR` ou `~/.local/state/worktree-app`); se definir, veja [como o hook acha essa pasta](examples/hooks/README.md) |
 | `distro` | distro do WSL para o terminal (padrão `$WSL_DISTRO_NAME`) |
 | `terminal` | argv da aba nova com `{title}` `{path}` `{distro}` `{cmd}`; padrão no WSL: `wt.exe -w 0 nt --title {title} wsl.exe -d {distro} --cd {path} -e {cmd}`; vazio desliga |
 | `agents` | `{"nome": {"new": [...], "resume": [..., "{session}"]}}`; padrão: `claude`, `codex`, `opencode`; ex. agy: `{"new":["agy"],"resume":["agy","--conversation","{session}"]}` |

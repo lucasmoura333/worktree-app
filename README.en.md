@@ -14,6 +14,8 @@ dependencies, listening only on `127.0.0.1`. Runs on Windows, Linux and WSL.
 
 ![worktree-app dashboard: one tree crosses the three states and each worktree is a panel](docs/painel.png)
 
+![Demo: panels, focused worktree, creation, agents, diff, snapshots, notes and map](docs/demo.gif)
+
 The screens use the sample Vault in [`examples/`](examples/README.md).
 
 ## Why

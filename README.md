@@ -35,6 +35,8 @@ que escuta só em `127.0.0.1`. Funciona em Windows, Linux e WSL.
 > Interface e documentação em português (BR). As telas do vídeo usam o Vault de
 > [`examples/`](examples/README.md) e são animadas com Remotion em [`video/`](video/README.md).
 
+![Demonstração: quadros, worktree em foco, criação, agentes, comparar, snapshots, notas e mapa](docs/demo.gif)
+
 ## Por que
 
 Quem toca várias tarefas em paralelo acaba com uma worktree por tarefa em cada

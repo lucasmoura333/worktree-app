@@ -14,8 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
-	"strings"
 	"sync"
 	"time"
 )
@@ -154,9 +152,9 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request) {
 
 var safePathRe = regexp.MustCompile(`^[A-Za-z0-9 ._\-:\\/]+$`)
 
-// handleOpen abre um workspace no editor ou uma pasta no Explorer. Só aceita
-// caminhos dentro do root e com caracteres comuns, porque o editor no Windows
-// costuma ser um .cmd interpretado pelo cmd.exe.
+// handleOpen abre um workspace no editor ou uma pasta no gerenciador de
+// arquivos. Só aceita caminhos dentro do root e com caracteres comuns, porque
+// o editor no Windows costuma ser um .cmd interpretado pelo cmd.exe.
 func (s *server) handleOpen(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Path string `json:"path"`
@@ -177,16 +175,11 @@ func (s *server) handleOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	var cmd *exec.Cmd
 	if req.With == "explorer" {
-		explorerPath := p
-		if runtime.GOOS == "linux" {
-			converted, err := exec.CommandContext(r.Context(), "wslpath", "-w", p).Output()
-			if err != nil {
-				http.Error(w, "não foi possível converter o caminho para Explorer", http.StatusInternalServerError)
-				return
-			}
-			explorerPath = strings.TrimSpace(string(converted))
+		var err error
+		if cmd, err = folderCommand(r.Context(), p); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
 		}
-		cmd = exec.Command("explorer.exe", explorerPath)
 	} else {
 		argv := append(append([]string{}, s.cfg.Editor...), p)
 		cmd = exec.Command(argv[0], argv[1:]...)

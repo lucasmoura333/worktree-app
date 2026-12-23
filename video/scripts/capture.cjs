@@ -1,23 +1,56 @@
-// Captura as telas usadas no vídeo (public/*.png) de um painel já rodando com
-// o Vault de examples/. Uso:
-//   WT_URL=http://127.0.0.1:7777/ WT_ROOT_REAL=/caminho/do/root CHROME_PATH=/caminho/do/chrome pnpm capture
+// Captura as telas do vídeo (public/*.png) do painel montado por sandbox.sh.
+// A linha "pronto:" do sandbox traz as três variáveis:
+//   WT_URL=… WT_ROOT_REAL=… WT_STATE_REAL=… pnpm capture
+// Com --site, refaz só docs/painel.png e web/og.png, a partir da prévia:
+//   worktree-app -demo -no-open &   WT_URL=http://127.0.0.1:7788/ pnpm capture --site
 // Sem CHROME_PATH, usa o Chromium do Playwright (npx playwright-core install chromium).
+//
+// Nada é clicado além de abrir quadros, menus e janelas: nenhum terminal,
+// agente ou operação roda.
+const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright-core");
 
 const OUT = path.join(__dirname, "..", "public");
-const U = process.env.WT_URL || "http://127.0.0.1:7777/";
-// Caminho exibido no lugar do root real, para não vazar o da sua máquina.
+const REPO = path.join(__dirname, "..", "..");
+const U = process.env.WT_URL || "http://127.0.0.1:7795/";
+// Caminho exibido no lugar dos reais, para não vazar o da sua máquina.
 const ROOT_LABEL = process.env.WT_ROOT_LABEL || "~/projetos";
+const REAL = [process.env.WT_ROOT_REAL, process.env.WT_STATE_REAL].filter(Boolean);
 
-(async () => {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2, locale: "pt-BR" });
+async function abrir(browser, width, height, scale) {
+  const ctx = await browser.newContext({
+    viewport: { width, height },
+    deviceScaleFactor: scale,
+    locale: "pt-BR",
+    reducedMotion: "reduce",
+  });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log("pageerror", e.message));
-  // Além do #root, troca o caminho real (WT_ROOT_REAL) em todo texto visível,
-  // porque o diálogo de criação e os planos mostram caminhos absolutos.
-  const REAL = [process.env.WT_ROOT_REAL, process.env.WT_STATE_REAL].filter(Boolean);
+  return page;
+}
+
+async function pronto(page) {
+  await page.waitForSelector("#features *");
+  await page.waitForSelector("#agents-bar:not([hidden])");
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(700);
+}
+
+async function site(browser) {
+  const og = await abrir(browser, 1280, 640, 1);
+  await og.goto(U);
+  await pronto(og);
+  await og.screenshot({ path: path.join(REPO, "web", "og.png") });
+  const painel = await abrir(browser, 1440, 1060, 2);
+  await painel.goto(U);
+  await pronto(painel);
+  await painel.screenshot({ path: path.join(REPO, "docs", "painel.png") });
+  console.log("ok web/og.png docs/painel.png");
+}
+
+async function video(browser) {
+  const page = await abrir(browser, 1280, 720, 2);
   const mask = () =>
     page.evaluate(
       ({ label, real }) => {
@@ -34,61 +67,96 @@ const ROOT_LABEL = process.env.WT_ROOT_LABEL || "~/projetos";
       { label: ROOT_LABEL, real: REAL },
     );
   const shot = async (name) => {
-    await page.waitForTimeout(900);
+    await page.waitForTimeout(500);
     await mask();
+    await page.evaluate(() => document.activeElement?.blur());
     await page.screenshot({ path: path.join(OUT, name + ".png") });
     console.log("ok", name);
   };
-  const toBoard = () => page.evaluate(() => document.querySelector("#board").scrollIntoView());
+  const ir = async (query) => {
+    await page.goto(U + query);
+    await pronto(page);
+  };
+  const quadro = (nome) => page.locator("#features button", { hasText: nome }).first();
+  const botao = (nome) => page.locator("#foco button", { hasText: nome }).first();
+  const fechar = () => page.keyboard.press("Escape");
 
-  for (const theme of ["street", "neo", "grunge", "frasurbane"]) {
-    await page.goto(U);
-    await page.evaluate((t) => localStorage.setItem("wt-theme", t), theme);
-    await page.goto(U + "?view=cards");
-    await page.waitForSelector("#features *");
-    if (theme === "street") await shot("hero");
-    await toBoard();
-    await shot("cards-" + theme);
-    if (theme === "street") {
-      await page.evaluate(() => window.scrollBy(0, 520));
-      await shot("cards-street-2");
-    }
+  // Silhuetas que o próprio vídeo desenha (abertura e fim), de web/arte.js
+  await ir("?view=cards");
+  const arte = await page.evaluate(() =>
+    Object.fromEntries(["figueira", "seca", "corvo", "beija", "folha"].map((n) => [n, ARTE[n]])),
+  );
+  fs.writeFileSync(path.join(OUT, "arte.json"), JSON.stringify(arte));
+
+  // Quadros, nas cinco paletas
+  for (const cores of ["queimada", "madrugada", "mata", "cerrado", "bebop"]) {
+    await ir("?view=cards");
+    await page.locator(`#cores [data-cores="${cores}"]`).click();
+    await shot(cores === "bebop" ? "quadros" : "quadros-" + cores);
   }
+  await page.evaluate(() => window.scrollTo(0, 330));
+  await shot("quadros-2");
 
-  await page.evaluate(() => localStorage.setItem("wt-theme", "street"));
-  await page.goto(U + "?view=cards");
-  await page.waitForSelector("#features *");
+  // Uma worktree aberta, com a fila ao lado e o menu de agentes
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await quadro("checkout-novo").click();
+  await page.waitForSelector("#foco");
+  await shot("foco");
+  await page.locator("#foco summary", { hasText: "Mais" }).click();
+  await botao("Retomar claude").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await shot("foco-mais");
+
+  // Comparar e snapshots
+  await botao("Comparar").click();
+  await page.waitForSelector("#dlg .diff-out details");
+  await shot("comparar");
+  await page.locator("#dlg .diff-out summary").first().click();
+  await page.waitForTimeout(500); // o conteúdo entra depois do clique
+  await page.locator("#dlg .diff-out details").first().evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await shot("comparar-arquivo");
+  await fechar();
+  await botao("Ver snapshots").click();
+  await page.waitForSelector("#dlg[open]");
+  await shot("snapshots");
+  await fechar();
+
+  // Nova worktree, com o plano pronto
   await page.click("#btn-new");
   await page.fill("#feature", "busca-rapida");
   for (const cb of await page.locator("#repo-rows input[type=checkbox]").all()) await cb.check();
-  await page.waitForTimeout(1500);
-  await shot("create");
-  await page.keyboard.press("Escape");
+  await page.waitForSelector("#btn-create:not([disabled])");
+  await shot("criar");
+  await fechar();
 
-  // openDoc é global no app.js; os caminhos são do Vault de examples/.
-  const open = async (doc) => {
-    await page.evaluate((d) => openDoc(d), doc);
-    await page.waitForTimeout(1200);
-  };
-  await open("worktree-app/docs/savepoints/2026-11-14-checkout-pix");
-  await shot("reader-savepoint");
-  await open("worktree-app/docs/arquitetura/fluxo-de-worktrees");
-  await shot("reader-fluxo");
+  // Leitor; openDoc é global no app.js e os caminhos são do Vault de examples/
+  for (const [nome, doc] of [
+    ["leitor-savepoint", "docs/savepoints/2026-11-14-checkout-pix"],
+    ["leitor-fluxo", "docs/arquitetura/fluxo-de-worktrees"],
+  ]) {
+    await page.evaluate((d) => openDoc(d), "worktree-app/" + doc);
+    await page.waitForTimeout(900);
+    await shot(nome);
+  }
   await page.evaluate(() => {
-    const b = document.querySelector("#reader-body");
-    b.scrollTop = b.scrollHeight;
+    const r = document.querySelector("#reader-body");
+    r.scrollTop = r.scrollHeight;
   });
-  await shot("reader-fluxo-anexos");
+  await shot("leitor-anexos");
+  await fechar();
 
-  await page.goto(U + "?view=map");
-  await toBoard();
-  await page.waitForTimeout(2500);
-  await shot("map");
-  await page.goto(U + "?view=map&center=" + encodeURIComponent("worktree-app/docs/kanbans/checkout") + "&depth=2");
-  await toBoard();
-  await page.waitForTimeout(2500);
-  await shot("map-kanban");
+  await ir("?view=map");
+  await page.waitForTimeout(1200);
+  await shot("mapa");
+  await page.evaluate(() => window.scrollTo(0, 520));
+  await shot("mapa-2");
+  await ir("?view=diag");
+  await page.waitForTimeout(1500);
+  await shot("diagnostico");
+}
 
+(async () => {
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  await (process.argv.includes("--site") ? site : video)(browser);
   await browser.close();
 })().catch((e) => {
   console.error(e);

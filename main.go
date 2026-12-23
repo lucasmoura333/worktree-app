@@ -18,7 +18,7 @@ import (
 )
 
 func main() {
-	// "hook" roda dentro dos agentes: sem config, sem saída, sempre 0.
+	// "hook" roda dentro dos agentes: do config só lê o stateDir, sem saída, sempre 0.
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		runHook(os.Args[2:], os.Stdin, time.Now())
 		os.Exit(0)
@@ -80,13 +80,21 @@ func main() {
 }
 
 func defaultConfigPath() string {
+	if p := exeConfigPath(); p != "" {
+		return p
+	}
+	return "config.json"
+}
+
+// exeConfigPath é o config.json ao lado do executável, ou "" se não existir.
+func exeConfigPath() string {
 	if exe, err := os.Executable(); err == nil {
 		p := filepath.Join(filepath.Dir(exe), "config.json")
 		if exists(p) {
 			return p
 		}
 	}
-	return "config.json"
+	return ""
 }
 
 func openBrowser(url string) {

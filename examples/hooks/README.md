@@ -11,8 +11,20 @@ wt-street-linux hook --agent claude|codex|opencode|agy   # lê o JSON do evento 
 O subcomando não imprime nada, exceto a resposta JSON que o agy exige dos hooks
 dele, sempre sai com 0 e grava só
 `{agent, session, cwd, state, since, ts, pid}` em
-`$WT_STATE_DIR/agents` (padrão `~/.local/state/worktree-app/agents`, com arquivos 0600).
+`<stateDir>/agents` (padrão `~/.local/state/worktree-app/agents`, com arquivos 0600).
 Prompt, transcript e saída de ferramenta não são gravados.
+
+O hook precisa gravar na mesma pasta que o painel lê. Ele escolhe nesta ordem:
+
+1. `$WT_STATE_DIR`, se definida no ambiente do agente;
+2. o `stateDir` do config passado em `--config /caminho/absoluto/config.json`;
+3. o `stateDir` do `config.json` ao lado do executável;
+4. o padrão (`$XDG_STATE_HOME/worktree-app` ou `~/.local/state/worktree-app`).
+
+Se o seu config define `stateDir` e o binário do hook é uma cópia em outra pasta (como
+`~/.local/bin`), acrescente `--config` aos comandos dos exemplos. No plugin do opencode,
+que não aceita argumentos, defina `WT_STATE_DIR` com essa mesma pasta. No painel, o
+`stateDir` do config vem antes de `WT_STATE_DIR`: se usar os dois, aponte para o mesmo lugar.
 
 Cada um instala nos seus agentes. Os comandos abaixo supõem o binário em
 `~/.local/bin/wt-street-linux`.

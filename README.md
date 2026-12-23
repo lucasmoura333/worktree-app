@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="720" alt="Demonstração do worktree-app: mural de worktrees, criação, savepoints, leitor de notas com anexos, grafo e modelos visuais">
+  <img src="docs/painel.png" width="720" alt="Painel do worktree-app: uma árvore atravessa os três estados e cada worktree é um quadro">
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ Opções:
 | `-config caminho` | config a usar (padrão: `config.json` ao lado do executável) |
 | `-no-open` | não abre o navegador |
 | `-demo` | prévia com dados de exemplo em `127.0.0.1:7788`; não lê nem altera nada |
-| `-export-static pasta` | gera a prévia como site estático (mural, mapa e leitor com o Vault de `examples/`) para o GitHub Pages; `-export-vault` troca o Vault de exemplo |
+| `-export-static pasta` | gera a prévia como site estático (painel, mapa e leitor com o Vault de `examples/`) para o GitHub Pages; `-export-vault` troca o Vault de exemplo |
 
 Rodar de novo com o app aberto só abre o navegador. Se for usar "instalar
 dependências", abra pelo terminal em que `yarn`/`npm`/`composer` etc. estão no
@@ -141,9 +141,24 @@ do main.
 
 ## Painel
 
-Agrupa as worktrees por feature e mostra, para cada uma, alterações não
-commitadas, commits fora de qualquer remoto, ↑/↓ do upstream, arquivos e deps
-faltando, e deps que são link para outra pasta.
+Cada worktree é um **quadro**, separado por estado. Clicar num quadro abre a worktree
+em destaque, com git, porta, notas e ações, e deixa as outras na **fila** ao lado.
+"Todas em quadros" volta.
+
+| grupo | entra aqui |
+|---|---|
+| pedem você | agente esperando, mais de um agente na mesma pasta, arquivo ou dependência faltando, commit fora de qualquer remoto, erro de leitura |
+| em andamento | agente trabalhando ou alteração sem commit |
+| em dia | o resto |
+
+A ação principal é a que resolve o estado (copiar o `.env`, instalar, comparar, abrir o
+terminal). As demais ficam no quadro aberto, ao lado e em "Mais".
+
+O desenho repete o que o texto diz. Galho seco pede você, ramo com brotos está em andamento,
+copa cheia está em dia e toco foi removida; cada repo tem a sua espécie. O bicho no galho é o
+agente (corvo é o Claude Code, beija-flor é o Codex): pousado espera ou terminou, voando
+trabalha. Formigas são alterações sem commit, frutos são commits só nesta máquina, caracol é
+worktree atrás da base e teia é worktree parada há mais de 14 dias.
 
 - **Copiar .env etc.**: refaz os passos 3–4 numa worktree em que falta algum arquivo.
 - **Instalar deps**: roda o `install` das deps que faltam.
@@ -154,29 +169,31 @@ faltando, e deps que são link para outra pasta.
   log para recriar com `git branch <nome> <hash>`. A branch do remoto nunca é
   tocada, e `tasks/` nunca é apagada.
 - **Registros quebrados**: worktrees cuja pasta sumiu, com botão de `git worktree prune`.
-- **Diagnóstico**: relatório só de leitura com worktrees inconsistentes, branches
+- **Diagnóstico** (tela própria): relatório só de leitura com worktrees inconsistentes, branches
   órfãs (mergeadas, sem remoto ou com upstream sumido), portas do docker duplicadas
   ou fora da faixa, snapshots corrompidos, sessões de agente órfãs/duplicadas/sem
   hook e as últimas falhas de `ops.jsonl`. O contador no menu mostra o que pede ação.
-- **Agentes**: a barra do topo conta quantos agentes (Claude Code, Codex, opencode,
-  agy) estão trabalhando, esperando você ou concluídos, e cada card mostra o agente
+- **Atividade**: a barra de baixo mostra a última linha das operações; clicar abre o log, e
+  um erro abre sozinho.
+- **Agentes**: a barra de baixo conta quantos agentes (Claude Code, Codex, opencode,
+  agy) estão trabalhando, esperando você ou concluídos, e o quadro aberto mostra o agente
   da sua pasta, o consumo da sessão (tokens de entrada/saída; custo quando a fonte
-  informa) e um aviso **⚠ N vivos** quando há mais de uma sessão na mesma worktree.
+  informa) e um aviso **N agentes vivos aqui** quando há mais de uma sessão na mesma worktree.
   Atualiza a cada 3 s pelo `/api/agents`, que não roda `git status` nem toca o Vault.
-  "🔕 Avisar" liga uma notificação do navegador quando um agente passa a esperar você.
+  "Avisar" liga uma notificação do navegador quando um agente passa a esperar você.
   Os estados vêm de hooks; sem hook, os processos achados em `/proc` aparecem como
-  "ativo (sem hook)". Veja [`examples/hooks/`](examples/hooks/README.md).
-- **Terminal e agentes** (WSL): `>_` abre uma aba do Windows Terminal na pasta da
-  worktree; no menu `···`, "▶ agente (novo)" abre o agente ali e "↺ agente (retomar)"
+  "ativo, sem hook". Veja [`examples/hooks/`](examples/hooks/README.md).
+- **Terminal e agentes** (WSL): "Terminal" abre uma aba do Windows Terminal na pasta da
+  worktree; em "Mais", "Abrir agente" abre o agente ali e "Retomar agente"
   retoma a última sessão registrada nessa worktree (fica desabilitado, com a dica do
   motivo, enquanto não houver sessão daquele agente ali; o poll de `/api/agents` religa).
-  Se já houver agente vivo na worktree, o "▶ novo" pede confirmação antes de abrir
+  Se já houver agente vivo na worktree, "Abrir agente" pede confirmação antes de abrir
   outra sessão na mesma árvore.
-- **Comparar…**: diff só leitura da worktree contra a base do repo (inclui o que não
+- **Comparar**: diff só leitura da worktree contra a base do repo (inclui o que não
   foi commitado e lista os arquivos novos) ou contra outra worktree do mesmo repo
   (só commits). Arquivos do `copy` (`.env` e afins) e pastas de deps ficam de fora;
   o patch é cortado em `diffMaxKB`.
-- **Snapshot agora / Snapshots…**: retrato local da worktree em
+- **Snapshot agora / Ver snapshots**: retrato local da worktree em
   `stateDir/snapshots/<repo>/<pasta>/<data-hora>/`, com `meta.json` (branch, HEAD,
   upstream, dirty, sessões de agente para retomar e o savepoint vinculado),
   `changes.patch`, `untracked.tar` e, se houver commits fora do remoto,
@@ -191,9 +208,15 @@ faltando, e deps que são link para outra pasta.
 O app não faz commit, push nem nada que altere o remoto. A única conversa com o
 remoto é `git fetch`.
 
-Há quatro modelos visuais (Street-Art, Neo Brutalismo, Grunge e Frasurbane),
-guardados no navegador, e as visões Cards, Mapa (grafo local das notas) e
-Removidos. Busca e filtros ficam na URL.
+As telas são Worktrees, Mapa, Removidos e Diagnóstico. No Mapa, o grafo local das notas é um
+bosque: cada frente é uma árvore, as copas são worktrees, as folhas são savepoints e as
+bolotas, notas diárias. Embaixo à direita, cinco paletas (Bebop, Queimada, Madrugada, Mata e
+Cerrado) trocam as cores de estado e ficam guardadas no navegador. Tela, busca, filtro e
+worktree aberta ficam na URL.
+
+As peças da interface estão em `web/ui.js` e `web/ui.css` e aparecem juntas em
+`/componentes.html`, com o painel rodando. A origem das silhuetas está em
+[`docs/arte.md`](docs/arte.md).
 
 ## config.json
 
@@ -239,7 +262,7 @@ Em `<scope>/worktrees/` ficam:
   pode ser personalizada no Obsidian.
 - `worktrees.canvas`: regenerado com frente → worktree → último savepoint.
 
-No menu `···` do card, **Editar conexões** aceita caminhos ou `[[wikilinks]]`
+Em "Mais", **Editar conexões** aceita caminhos ou `[[wikilinks]]`
 dentro do escopo. As propriedades `front` e `last_savepoint` são preservadas nas
 atualizações, e os links abrem no Obsidian (`obsidian://`).
 
@@ -259,7 +282,7 @@ Campos opcionais de `vault`:
 | `savepoints`, `savepointsLink` | pasta de notas de retomada fora do Vault e onde ela aparece no Vault; o frontmatter (`branch`, `repo`, `worktree`, `front`, `related`) liga a nota à worktree |
 | `docs`, `docsLink` | árvore de docs fora do Vault e onde ela é espelhada; o leitor prefere a cópia de fora |
 
-Convenção do grafo e dos cards: notas em `docs/kanbans/` são frentes, em
+Convenção do grafo e do painel: notas em `docs/kanbans/` são frentes, em
 `docs/savepoints/` são savepoints, em `Diario/` são diário e o resto do escopo é doc.
 
 Para ver tudo funcionando, há um Vault de exemplo em [`examples/`](examples/README.md)

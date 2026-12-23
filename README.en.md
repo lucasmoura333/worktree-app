@@ -12,7 +12,7 @@ dependencies, listening only on `127.0.0.1`. Runs on Windows, Linux and WSL.
 
 > The UI itself is in Brazilian Portuguese.
 
-![worktree-app demo: worktree board, creation, savepoints, note reader with attachments, graph and visual themes](docs/demo.gif)
+![worktree-app dashboard: one tree crosses the three states and each worktree is a panel](docs/painel.png)
 
 The screens use the sample Vault in [`examples/`](examples/README.md).
 
@@ -137,20 +137,20 @@ and dependencies that are links to another folder.
   (merged, missing a remote or with a gone upstream), duplicated or out-of-range
   Docker ports, corrupted snapshots, orphan/duplicate/hookless agent sessions and
   the latest `ops.jsonl` failures. The menu badge shows what needs action.
-- **Agents**: the top bar counts agents (Claude Code, Codex, opencode, agy) that are
-  working, waiting for you or done, and each card shows the agent in its folder, the
+- **Agents**: the bottom bar counts agents (Claude Code, Codex, opencode, agy) that are
+  working, waiting for you or done, and the focused worktree shows the agent in its folder, the
   session usage (input/output tokens; cost when the source reports it) and a
-  **⚠ N live** warning when more than one session runs in the same worktree.
+  **N agentes vivos aqui** (N live agents) warning when more than one session runs in the same worktree.
   It refreshes every 3 s from `/api/agents`, which runs no `git status` and does
-  not touch the Vault. "🔕 Notify" enables a browser notification when an agent
+  not touch the Vault. "Avisar" (notify) enables a browser notification when an agent
   starts waiting for you. States come from hooks; without a hook, processes found
   in `/proc` show as "active (no hook)". See [`examples/hooks/`](examples/hooks/README.md).
-- **Terminal and agents** (WSL): `>_` opens a Windows Terminal tab in the worktree
-  folder; in the `···` menu, "▶ agent (new)" opens the agent there and
-  "↺ agent (resume)" resumes the last session recorded in that worktree (it stays
+- **Terminal and agents** (WSL): "Terminal" opens a Windows Terminal tab in the worktree
+  folder; under "Mais" (more), "Abrir" opens an agent there and
+  "Retomar" resumes the last session recorded in that worktree (it stays
   disabled, with the reason, until that agent has a session there; the
   `/api/agents` poll re-enables it). If an agent is already live in the worktree,
-  "▶ new" asks for confirmation before opening another session in the same tree.
+  "Abrir" asks for confirmation before opening another session in the same tree.
 - **Compare…**: read-only diff of the worktree against the repo base (includes
   uncommitted work and lists new files) or against another worktree of the same
   repo (commits only). Files from `copy` (`.env` and the like) and dependency
@@ -170,9 +170,18 @@ and dependencies that are links to another folder.
 The app never commits, pushes or changes the remote. Its only remote operation
 is `git fetch`.
 
-There are four visual themes (Street-Art, Neo Brutalism, Grunge and Frasurbane),
-stored in the browser, plus Cards, Map (local graph of notes) and Removed views.
-Search and filters live in the URL.
+Each worktree is a panel, grouped by state: needs you, in progress and up to date. Clicking a
+panel opens that worktree and keeps the others in a queue at the side. The drawing repeats the
+text: a bare branch needs you, a budding one is in progress, a full crown is up to date and a
+stump was removed. Each repo has its own species, and the animal on the branch is the agent.
+
+The screens are Worktrees, Map, Removed and Diagnostics. The map draws the local graph of notes
+as a wood: each front is a tree, crowns are worktrees, leaves are savepoints and acorns are
+daily notes. Five palettes (Bebop, Queimada, Madrugada, Mata and Cerrado) swap the state
+colours and are stored in the browser. View, search, filter and open worktree live in the URL.
+
+The interface parts live in `web/ui.js` and `web/ui.css` and are shown together at
+`/componentes.html`. The origin of the silhouettes is in [`docs/arte.md`](docs/arte.md).
 
 ## Obsidian notes (optional)
 

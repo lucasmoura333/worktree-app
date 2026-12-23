@@ -1,30 +1,28 @@
 "use strict";
 
-// Visão Mapa: grafo local das notas, análogo ao do Obsidian.
-// Sem centro: parte de todas as worktrees filtradas. Com ?center=<nota>: a nota
-// no meio e os vizinhos em volta. Clique recentra; duplo clique (ou clique no
-// centro) abre no leitor. Estado na URL: center, depth, mentions, diario.
+// Visão Mapa: as notas do Vault viram um bosque. Cada frente é uma árvore com o
+// nome no chão; worktrees são as copas; savepoints, diários e notas brotam do
+// tronco, dos mais antigos embaixo aos mais novos em cima. Worktree que nenhuma
+// frente liga é uma muda, plantada na última fileira. As mesmas notas dão sempre
+// o mesmo desenho. Estado na URL: no (seleção), center, depth, mentions, diario.
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-const graphUI = { seq: 0, timer: 0 };
 const KIND_LABEL = {
   worktree: "Worktree",
-  kanban: "Frente / Kanban",
+  kanban: "Frente",
   savepoint: "Savepoint",
   diario: "Diário",
   doc: "Outra nota",
 };
+const LARGURA = 960; // do bosque inteiro, em unidades do SVG
+const NOMES_ATE = 24; // acima disto, só frentes e worktrees mostram o nome
+const mapa = { seq: 0, timer: 0, zoom: 1, chave: "", grafo: null, bosque: null };
 
-function svg(tag, attrs, ...kids) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, String(v));
-  for (const kid of kids.flat()) if (kid != null) el.append(kid instanceof Node ? kid : String(kid));
-  return el;
-}
+const semMd = (id) => (id || "").replace(/\.md$/i, "");
 
 function graphParams() {
   const p = new URLSearchParams(location.search);
   return {
+    sel: p.get("no") || "",
     center: p.get("center") || "",
     depth: p.get("depth") === "2" ? 2 : 1,
     mentions: p.get("mentions") !== "0",
@@ -35,362 +33,518 @@ function graphParams() {
 function setGraphParams(patch, push) {
   const p = new URLSearchParams(location.search);
   p.set("view", "map");
+  p.delete("wt");
   for (const [k, v] of Object.entries(patch)) {
     if (v === "" || v == null) p.delete(k);
     else p.set(k, v);
   }
-  history[push ? "pushState" : "replaceState"](null, "", "?" + p + location.hash);
+  history[push ? "pushState" : "replaceState"](null, "", "?" + p);
   renderFeatures();
 }
 
-// Abre o mapa centrado numa nota (usado pelo leitor).
+// Abre o mapa numa nota e nas ligações dela (usado pelo leitor).
 function showInGraph(id) {
   view = "map";
-  setGraphParams({ center: id }, true);
-  $("#features")?.scrollIntoView({ block: "start" });
+  foco = null;
+  setGraphParams({ center: id, no: id }, true);
+  window.scrollTo({ top: 0 });
 }
 
 function renderGraph(box, items) {
   const opt = graphParams();
   if (!state?.vault || previewOnly()) {
-    box.replaceChildren(h("p", { class: "empty" }, "O mapa precisa do Vault configurado."));
+    box.replaceChildren(
+      UI.estado("vazio", ["O mapa vem", "do Vault"], "Defina vault.path no config.json para ver frentes, worktrees e notas ligadas."),
+    );
     return;
   }
-  const seeds = opt.center
-    ? [opt.center]
-    : items.map(({ wt }) => wt.connection?.note).filter(Boolean);
-  const label = (id) => id.split("/").pop();
-
-  const toggle = (name, on, text) =>
-    h(
-      "label",
-      { class: "graph-check" },
-      h("input", {
-        type: "checkbox",
-        checked: on,
-        onchange: (e) => setGraphParams({ [name]: e.target.checked ? "1" : "0" }),
-      }),
-      text,
-    );
-  const depthBtn = (d) =>
-    h(
-      "button",
-      { "aria-pressed": String(opt.depth === d), onclick: () => setGraphParams({ depth: d === 2 ? "2" : "" }) },
-      String(d),
-    );
-  const stage = h("div", { class: "graph-stage" }, h("p", { class: "graph-msg" }, "Montando o grafo…"));
-  const status = h("span", { class: "graph-status muted" });
-  box.replaceChildren(
-    h(
-      "div",
-      { class: "graph" },
-      h(
-        "div",
-        { class: "graph-bar" },
-        h(
-          "div",
-          { class: "graph-title" },
-          opt.center
-            ? [
-                h("button", { class: "icon-button", title: "Visão geral", "aria-label": "Visão geral", onclick: () => setGraphParams({ center: "" }, true) }, "←"),
-                h("strong", { title: opt.center }, "◎ " + label(opt.center)),
-                h("button", { class: "graph-read", onclick: () => openDoc(opt.center) }, "Ler nota"),
-              ]
-            : h("strong", {}, "Visão geral · " + plural(seeds.length, "worktree", "worktrees")),
-        ),
-        h(
-          "div",
-          { class: "graph-controls" },
-          h("span", { class: "graph-depth", role: "group", "aria-label": "Profundidade" }, "Profundidade ", depthBtn(1), depthBtn(2)),
-          toggle("mentions", opt.mentions, "Menções"),
-          toggle("diario", opt.diario, "Diários"),
-          h("button", { class: "icon-button", title: "Reler o Vault", "aria-label": "Reler o Vault", onclick: () => drawGraph(stage, status, seeds, opt, true) }, "↻"),
-        ),
-      ),
-      stage,
-      h(
-        "div",
-        { class: "graph-legend" },
-        Object.entries(KIND_LABEL).map(([k, t]) => h("span", {}, h("i", { class: "dot k-" + k }), t)),
-        h("span", {}, h("i", { class: "line" }), "link"),
-        h("span", {}, h("i", { class: "line dashed" }), "menção no texto"),
-        status,
-      ),
-    ),
-  );
+  const seeds = opt.center ? [opt.center] : items.map(({ wt }) => wt.connection?.note).filter(Boolean);
   if (!seeds.length) {
-    stage.replaceChildren(h("p", { class: "graph-msg" }, "Nenhuma worktree com nota no Vault para este filtro."));
+    box.replaceChildren(
+      UI.estado("busca", ["Nada", "no mapa"], "Nenhuma worktree com nota no Vault para esta busca.", [UI.botao("Limpar busca", limparFiltros, { tipo: "primary" })]),
+    );
     return;
   }
-  clearTimeout(graphUI.timer);
+  // Selecionar um nó só repinta; o grafo só é relido quando a pergunta muda.
+  const chave = JSON.stringify([seeds, opt.depth, opt.mentions, opt.diario]);
+  if (mapa.grafo && mapa.chave === chave) {
+    pintarMapa(box, opt);
+    return;
+  }
+  if (!mapa.grafo) box.replaceChildren(UI.estado("carregando", ["Lendo", "as notas"]));
+  clearTimeout(mapa.timer);
   // A busca re-renderiza a cada tecla: espera parar de digitar.
-  graphUI.timer = setTimeout(() => drawGraph(stage, status, seeds, opt, false), 180);
+  mapa.timer = setTimeout(() => lerGrafo(box, seeds, opt, chave, false), mapa.grafo ? 180 : 0);
 }
 
-async function drawGraph(stage, status, seeds, opt, refresh) {
-  const seq = ++graphUI.seq;
+async function lerGrafo(box, seeds, opt, chave, refresh) {
+  const seq = ++mapa.seq;
   const q = new URLSearchParams();
   for (const s of seeds) q.append("seed", s);
   q.set("depth", opt.depth);
   q.set("mentions", opt.mentions ? "1" : "0");
   q.set("diario", opt.diario ? "1" : "0");
   if (refresh) q.set("refresh", "1");
-  let g;
   try {
-    g = await getJSON("/api/graph?" + q);
+    const g = await getJSON("/api/graph?" + q);
+    if (seq !== mapa.seq || view !== "map") return;
+    if (!g.nodes.length) throw new Error("Esta nota não está em " + vaultScope() + ".");
+    Object.assign(mapa, { grafo: g, chave, bosque: plantar(g, opt.center) });
+    pintarMapa(box, graphParams());
   } catch (err) {
-    if (seq === graphUI.seq) stage.replaceChildren(h("p", { class: "graph-msg err" }, "Não deu para montar o grafo: " + err.message));
-    return;
+    if (seq !== mapa.seq || view !== "map") return;
+    mapa.grafo = null;
+    box.replaceChildren(
+      UI.estado("erro", ["O mapa", "não abriu"], err.message, [
+        UI.botao("Tentar de novo", () => lerGrafo(box, seeds, opt, chave, true), { tipo: "primary" }),
+        opt.center ? UI.botao("Ver o bosque todo", () => setGraphParams({ center: "", no: "" }, true)) : null,
+      ]),
+    );
   }
-  if (seq !== graphUI.seq) return;
-  if (!g.nodes.length) {
-    stage.replaceChildren(h("p", { class: "graph-msg" }, "Essa nota não está no índice (fora de " + ((state && state.vaultScope) || "vault.scope") + "?)."));
-    return;
-  }
-  status.textContent =
-    plural(g.nodes.length, "nota", "notas") +
-    " · " +
-    plural(g.edges.length, "ligação", "ligações") +
-    (g.truncated ? " · cortado para caber" : "") +
-    " · índice de " +
-    new Date(g.built).toLocaleTimeString("pt-BR");
-  layoutGraph(g, opt.center);
-  stage.replaceChildren(graphSVG(g, opt.center), graphList(g));
 }
 
-function hash(s) {
-  let x = 2166136261;
-  for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619);
-  return (x >>> 0) / 4294967296;
-}
+// ---------- plantio: onde cada nota fica ----------
 
-// Força simples, rodada uma vez (sem animação): repulsão entre todos, mola nas
-// arestas e gravidade para o centro. Determinística pelo hash do id.
-function layoutGraph(g, center) {
-  const byId = new Map(g.nodes.map((n) => [n.id, n]));
-  const seeds = g.nodes.filter((n) => n.level === 0);
-  seeds.forEach((n, i) => {
-    const r = seeds.length > 1 ? 70 * Math.sqrt(seeds.length) : 0;
-    const a = (2 * Math.PI * i) / seeds.length;
-    n.x = r * Math.cos(a);
-    n.y = r * Math.sin(a);
-  });
-  const parent = new Map();
+const largNome = (n) => n.rotulo.length * 10.6 + 26;
+const largNota = (n) => n.rotulo.length * 8.4 + 18;
+const curto = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+
+// Divide as notas em árvores: frentes primeiro; o que não chega a uma frente por
+// link vira árvore própria (duas notas ou mais) ou muda (uma só).
+function arvores(g, center) {
+  const nos = new Map(
+    g.nodes.map((n) => [n.id, { ...n, rotulo: curto(n.label, n.kind === "worktree" ? 28 : 22), viz: new Set(), links: [], pai: null, raiz: null }]),
+  );
   for (const e of g.edges) {
-    const a = byId.get(e.from), b = byId.get(e.to);
-    if (a.level < b.level && !parent.has(b.id)) parent.set(b.id, a);
-    if (b.level < a.level && !parent.has(a.id)) parent.set(a.id, b);
-  }
-  for (const level of [1, 2]) {
-    for (const n of g.nodes.filter((m) => m.level === level)) {
-      const p = parent.get(n.id) || { x: 0, y: 0 };
-      const a = 2 * Math.PI * hash(n.id);
-      n.x = p.x + 90 * Math.cos(a);
-      n.y = p.y + 90 * Math.sin(a);
+    const a = nos.get(e.from), b = nos.get(e.to);
+    a.viz.add(b.id);
+    b.viz.add(a.id);
+    if (e.kind === "link") {
+      a.links.push(b);
+      b.links.push(a);
     }
   }
-  const N = g.nodes;
-  // Nó com rótulo sempre visível empurra mais, para os nomes não se encavalarem.
-  for (const n of N) n.w = n.level === 0 || n.kind === "worktree" || n.kind === "kanban" ? 2.2 : 1;
-  const iters = 280;
-  for (let it = 0; it < iters; it++) {
-    const alpha = 1 - it / iters;
-    for (const n of N) n.dx = n.dy = 0;
-    for (let i = 0; i < N.length; i++) {
-      for (let j = i + 1; j < N.length; j++) {
-        const a = N[i], b = N[j];
-        let dx = a.x - b.x, dy = a.y - b.y;
-        let d2 = dx * dx + dy * dy;
-        if (d2 < 1) {
-          dx = hash(a.id + b.id) - 0.5;
-          dy = 0.5 - hash(b.id + a.id);
-          d2 = 1;
-        }
-        const f = (2600 * a.w * b.w) / d2;
-        const d = Math.sqrt(d2);
-        a.dx += (dx / d) * f;
-        a.dy += (dy / d) * f;
-        b.dx -= (dx / d) * f;
-        b.dy -= (dy / d) * f;
+  const crescer = (raizes) => {
+    let fronteira = raizes;
+    for (const r of raizes) r.raiz = r;
+    while (fronteira.length) {
+      const prox = [];
+      for (const n of fronteira)
+        for (const v of n.links)
+          if (!v.raiz) {
+            v.raiz = n.raiz;
+            v.pai = n;
+            prox.push(v);
+          }
+      fronteira = prox;
+    }
+  };
+  const lista = [...nos.values()];
+  const raizes = lista.filter((n) => n.kind === "kanban");
+  crescer(raizes);
+  const soltas = lista.filter((n) => !n.raiz && n.links.length);
+  soltas.sort((a, b) => (b.id === center) - (a.id === center) || b.links.length - a.links.length || (a.id < b.id ? -1 : 1));
+  for (const n of soltas)
+    if (!n.raiz) {
+      raizes.push(n);
+      crescer([n]);
+    }
+  return {
+    nos,
+    mudas: lista.filter((n) => !n.raiz),
+    arvores: raizes.map((r) => ({
+      raiz: r,
+      copas: lista.filter((n) => n.raiz === r && n !== r && n.kind === "worktree"),
+      notas: lista.filter((n) => n.raiz === r && n !== r && n.kind !== "worktree").sort((a, b) => (a.label < b.label ? -1 : 1)),
+    })),
+  };
+}
+
+function plantar(g, center) {
+  const { nos, mudas, arvores: todas } = arvores(g, center);
+  const nomes = g.nodes.length <= NOMES_ATE;
+  const passo = nomes ? 86 : 50;
+
+  // Medidas de cada árvore, com o chão em y = 0 e o tronco em x = 0.
+  for (const t of todas) {
+    const lados = { "-1": [], 1: [] };
+    for (const n of [...t.notas.filter((n) => n.pai === t.raiz), ...t.notas.filter((n) => n.pai !== t.raiz)]) {
+      const doPai = n.pai !== t.raiz && n.pai.lado;
+      n.lado = doPai || (lados[-1].length <= lados[1].length ? -1 : 1);
+      lados[n.lado].push(n);
+      n.dx = n.lado * (nomes ? 178 - (lados[n.lado].length % 2) * 26 : lados[n.lado].length % 2 ? 118 : 200);
+      n.dy = -(nomes ? 84 : 64) - (lados[n.lado].length - 1) * passo - (n.lado > 0 ? passo * 0.3 : 0);
+    }
+    const linhas = Math.max(lados[-1].length, lados[1].length);
+    t.garfo = -Math.max(150, linhas ? 84 + linhas * passo : 0);
+    const fileiras = [[]];
+    let soma = 0;
+    for (const n of t.copas) {
+      n.larg = Math.max(156, largNome(n) + 22);
+      if (soma + n.larg > 640 && fileiras[0].length) {
+        fileiras.unshift([]);
+        soma = 0;
+      }
+      fileiras[0].push(n);
+      soma += n.larg;
+    }
+    let larg = Math.max(260, t.notas.length ? (nomes ? 2 * (178 + 78) : 500) : 0);
+    fileiras.reverse().forEach((f, j) => {
+      const total = f.reduce((s, n) => s + n.larg, 0);
+      let x = -total / 2;
+      f.forEach((n, i) => {
+        n.dx = x + n.larg / 2;
+        n.dy = t.garfo - 76 - j * 210 - (f.length > 1 ? (i % 2 ? 0 : 44) : 20);
+        x += n.larg;
+      });
+      larg = Math.max(larg, total + 10);
+    });
+    t.larg = Math.min(LARGURA, larg);
+    t.alto = t.copas.length ? -t.garfo + 76 + (fileiras.length - 1) * 210 + 44 + 176 : -t.garfo + 150;
+    t.corpo = Math.min(54, (t.larg * 0.94) / (Math.max(4, curto(t.raiz.label, 26).length) * 0.66));
+  }
+
+  // Fileiras de árvores, uma embaixo da outra, cada uma com o seu chão.
+  const andares = [];
+  for (const t of todas) {
+    let a = andares.find((x) => x.larg + t.larg <= LARGURA);
+    if (!a) andares.push((a = { larg: 0, arvores: [] }));
+    a.arvores.push(t);
+    a.larg += t.larg;
+  }
+  const celulas = [], CHAO = 84, VAO = 10;
+  let y = 0;
+  const ceu = (alto, cols, k) => {
+    const linhas = Math.max(1, Math.round(alto / 196));
+    for (let l = 0; l < linhas; l++)
+      for (let c = 0; c < cols; c++) {
+        const w = (LARGURA - VAO * (cols - 1)) / cols, a = (alto - VAO * (linhas - 1)) / linhas;
+        celulas.push({ x: c * (w + VAO), y: y + l * (a + VAO), w, h: a, c, l: celulas.length ? k + l : l, base: [1, 3, 2, 4, 1, 2, 3][(c * 3 + l * 5 + k) % 7] });
+      }
+    return linhas;
+  };
+  let k = 0;
+  for (const a of andares) {
+    const alto = Math.max(...a.arvores.map((t) => t.alto));
+    k += ceu(alto + 8, 5, k);
+    a.chao = y + alto;
+    const sobra = (LARGURA - a.larg) / a.arvores.length;
+    let x = 0;
+    for (const t of a.arvores) {
+      t.x = x + (t.larg + sobra) / 2;
+      x += t.larg + sobra;
+      Object.assign(t.raiz, { x: t.x, y: a.chao + 46, ax: t.x, ay: a.chao + t.garfo });
+      for (const n of [...t.copas, ...t.notas]) {
+        // A placa nunca sai da folha do mapa.
+        const meia = n.kind === "worktree" ? largNome(n) / 2 : 40;
+        n.x = Math.min(LARGURA - meia - 4, Math.max(meia + 4, t.x + n.dx));
+        n.y = a.chao + n.dy;
+        n.ax = n.x;
+        n.ay = n.y;
       }
     }
-    for (const e of g.edges) {
-      const a = byId.get(e.from), b = byId.get(e.to);
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const d = Math.max(Math.hypot(dx, dy), 0.01);
-      const f = (d - (e.kind === "mention" ? 120 : 85)) * 0.06;
-      a.dx += (dx / d) * f;
-      a.dy += (dy / d) * f;
-      b.dx -= (dx / d) * f;
-      b.dy -= (dy / d) * f;
-    }
-    const cap = 2 + 18 * alpha;
-    for (const n of N) {
-      n.dx -= n.x * 0.012;
-      n.dy -= n.y * 0.012;
-      if (center && n.id === center) continue; // centro fica fixo no meio
-      const m = Math.hypot(n.dx, n.dy);
-      const s = m > cap ? cap / m : 1;
-      n.x += n.dx * s;
-      n.y += n.dy * s;
-    }
+    y = a.chao + CHAO;
   }
+  // Mudas: sem ligação com frente nenhuma, em ordem, quatro por fileira.
+  const canteiros = [];
+  for (let i = 0; i < mudas.length; i += 4) {
+    const f = mudas.slice(i, i + 4), cols = Math.max(f.length, 3);
+    y += VAO;
+    k += ceu(140, cols, k);
+    f.forEach((n, j) => {
+      const w = (LARGURA + VAO) / cols;
+      Object.assign(n, { muda: true, x: j * w + (w - VAO) / 2, y: y + 162 });
+      n.ax = n.x;
+      n.ay = y + 60;
+    });
+    canteiros.push(y + 136);
+    y += 188;
+  }
+  return { nos, todas, andares, celulas, canteiros, nomes, alto: y };
 }
 
-function graphSVG(g, center) {
-  const pad = 70;
-  const xs = g.nodes.map((n) => n.x), ys = g.nodes.map((n) => n.y);
-  const vb = {
-    x: Math.min(...xs) - pad,
-    y: Math.min(...ys) - pad,
-    w: Math.max(...xs) - Math.min(...xs) + 2 * pad,
-    h: Math.max(...ys) - Math.min(...ys) + 2 * pad,
+// ---------- desenho ----------
+
+function desenharBosque(b, sel, infoDe) {
+  const eleito = b.nos.get(sel);
+  const tomDe = (n) => {
+    const s = n && n.kind === "worktree" && infoDe(n)?.s;
+    return s && s.grupo !== "fim" ? s.grupo : "dia";
   };
-  const minSide = 420;
-  if (vb.w < minSide) { vb.x -= (minSide - vb.w) / 2; vb.w = minSide; }
-  if (vb.h < minSide * 0.6) { vb.y -= (minSide * 0.6 - vb.h) / 2; vb.h = minSide * 0.6; }
-  const root = svg("svg", { class: "graph-svg", viewBox: `${vb.x} ${vb.y} ${vb.w} ${vb.h}`, role: "img", "aria-label": "Grafo de notas" });
-  const byId = new Map(g.nodes.map((n) => [n.id, n]));
-  const adj = new Map(g.nodes.map((n) => [n.id, new Set()]));
-  const edgeEls = [];
-  const edgesG = svg("g", { class: "g-edges" });
-  for (const e of g.edges) {
-    const a = byId.get(e.from), b = byId.get(e.to);
-    adj.get(a.id).add(b.id);
-    adj.get(b.id).add(a.id);
-    const line = svg("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "g-edge " + e.kind });
-    line.dataset.a = a.id;
-    line.dataset.b = b.id;
-    edgeEls.push(line);
-    edgesG.append(line);
+  const perto = (n) => !!eleito && (n === eleito || eleito.viz.has(n.id));
+
+  // O campo assume a cor do nó: forte no quadro dele, média ao redor, clara no resto.
+  const dentro = (c, n) => n.ax >= c.x - 5 && n.ax < c.x + c.w + 5 && n.ay >= c.y - 5 && n.ay < c.y + c.h + 5;
+  const casa = eleito && b.celulas.find((c) => dentro(c, eleito));
+  const vizinhas = eleito ? [...eleito.viz].map((id) => b.nos.get(id)) : [];
+  const celulas = b.celulas.map((c) => {
+    let cor = "dia-" + c.base;
+    if (eleito) {
+      const lado = casa && Math.max(Math.abs(c.c - casa.c), Math.abs(c.l - casa.l)) === 1;
+      cor = tomDe(eleito) + (c === casa ? "-1" : lado || vizinhas.some((n) => dentro(c, n)) ? "-2" : "-3");
+    }
+    return svg("rect", { class: "cor " + cor, x: c.x, y: c.y, width: c.w, height: c.h });
+  });
+
+  const madeira = [], seiva = [];
+  const ligar = (de, para, medidas) => {
+    const g = MADEIRA.galhada(de, para.pt, { s: para.id, ...medidas });
+    madeira.push(svg("path", { d: g.d }));
+    if (eleito && (para.n === eleito || para.de === eleito) && perto(para.n) && perto(para.de))
+      seiva.push(svg("path", { class: "seiva cor-linha " + tomDe(eleito) + "-3", d: g.meio }));
+  };
+  for (const a of b.andares) {
+    const R = MADEIRA.sorteio("chao" + a.chao);
+    const topo = Array.from({ length: 9 }, (_, i) => [(i * LARGURA) / 8, a.chao + 4 + R.entre(-5, 5)]);
+    madeira.push(svg("path", { d: MADEIRA.suave(topo) + `L${LARGURA} ${a.chao + 84}L0 ${a.chao + 84}Z` }));
+    for (const t of a.arvores) {
+      const grosso = Math.min(58, 30 + (t.copas.length + t.notas.length) * 2.4);
+      const garfo = a.chao + t.garfo;
+      madeira.push(svg("path", { d: MADEIRA.tronco(t.x, a.chao, garfo - 4, grosso, t.raiz.id, t.copas.length ? 0.86 : 0.5) }));
+      // Frente sem worktree: o tronco termina em ramos finos, sem copa.
+      if (!t.copas.length)
+        for (const [i, [dx, dy]] of [[-92, -84], [-26, -128], [44, -112], [104, -66]].entries())
+          ligar([t.x, garfo + 8], { pt: [t.x + dx, garfo + dy], id: t.raiz.id + i }, { w1: grosso * 0.4, w2: 2.5, curva: dx > 0 ? -0.16 : 0.16, ramos: 3 });
+      for (const n of t.copas) {
+        const pt = [n.x, n.y + 10];
+        // Toda copa nasce do tronco; a ligação com a nota aparece como cipó.
+        ligar([t.x, garfo + 14], { pt, id: n.id, n, de: t.raiz }, { w1: grosso * (t.copas.length > 1 ? 0.74 : 0.86), w2: 10, curva: n.dx > 0 ? -0.14 : 0.14, ramos: 2 });
+      }
+      for (const n of t.notas) {
+        const pt = [n.x, n.y - 22];
+        if (n.pai === t.raiz) ligar([t.x + n.lado * grosso * 0.2, n.y + 22], { pt, id: n.id, n, de: n.pai }, { w1: 17, w2: 4, curva: -0.16 * n.lado, ramos: 1 });
+        else ligar([n.pai.ax, n.pai.ay], { pt, id: n.id, n, de: n.pai }, { w1: 7, w2: 3, curva: 0.12, ramos: 0 });
+      }
+    }
   }
-  const few = g.nodes.length <= 24;
-  const nodesG = svg("g", { class: "g-nodes" });
-  const nodeEls = new Map();
-  for (const n of g.nodes) {
-    const isCenter = n.id === center;
-    const r = isCenter ? 11 : n.kind === "worktree" ? 8 : n.level === 0 ? 8 : 5.5;
-    const always = isCenter || n.level === 0 || n.kind === "worktree" || n.kind === "kanban" || few;
-    const text = n.label.length > 34 ? n.label.slice(0, 32) + "…" : n.label;
-    const el = svg(
-      "g",
-      {
-        class: `g-node k-${n.kind}${isCenter ? " center" : ""}${always ? " show-label" : ""}`,
-        transform: `translate(${n.x},${n.y})`,
-        tabindex: 0,
-        role: "button",
-        "aria-label": (KIND_LABEL[n.kind] || "Nota") + ": " + (n.title || n.label) + (isCenter ? " (abrir)" : " (centralizar)"),
-      },
-      svg("title", {}, (n.title ? n.title + "\n" : "") + n.id + (isCenter ? "\nclique: ler" : "\nclique: centralizar · duplo clique: ler")),
-      svg("circle", { r }),
-      svg("text", { x: r + 4, y: 4 }, text),
+  for (const y of b.canteiros) madeira.push(svg("rect", { x: 0, y, width: LARGURA, height: 54 }));
+
+  // Ligações que não couberam na madeira: cipó (link) e pontos soltos (menção).
+  const fios = [];
+  for (const e of mapa.grafo.edges) {
+    const a = b.nos.get(e.from), c = b.nos.get(e.to);
+    const naMadeira = (x, y) => x.pai === y && (x.kind !== "worktree" || y === x.raiz);
+    if (e.kind === "link" && (naMadeira(a, c) || naMadeira(c, a))) continue;
+    const viva = eleito && (a === eleito || c === eleito);
+    if (!viva && !b.nomes) continue;
+    fios.push(
+      svg("path", {
+        class: "fio-" + (e.kind === "link" ? "link" : "mencao") + (viva ? " vivo" : ""),
+        d: MADEIRA.suave(MADEIRA.eixo([a.ax, a.ay], [c.ax, c.ay], a.ax < c.ax ? 0.14 : -0.14, 6)),
+      }),
     );
-    const act = (read) => (read || isCenter ? openDoc(n.id) : setGraphParams({ center: n.id }, true));
-    let clickTimer = 0;
-    el.addEventListener("click", () => {
-      if (root.dataset.dragged === "1") return;
-      clearTimeout(clickTimer);
-      clickTimer = setTimeout(() => act(false), 220);
-    });
-    el.addEventListener("dblclick", () => {
-      clearTimeout(clickTimer);
-      act(true);
-    });
-    el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") act(e.shiftKey);
-    });
-    const hl = (on) => {
-      root.classList.toggle("focus", on);
-      el.classList.toggle("hl", on);
-      for (const id of adj.get(n.id)) nodeEls.get(id).classList.toggle("hl", on);
-      for (const l of edgeEls) if (l.dataset.a === n.id || l.dataset.b === n.id) l.classList.toggle("hl", on);
-    };
-    el.addEventListener("mouseenter", () => hl(true));
-    el.addEventListener("mouseleave", () => hl(false));
-    el.addEventListener("focus", () => hl(true));
-    el.addEventListener("blur", () => hl(false));
-    nodeEls.set(n.id, el);
-    nodesG.append(el);
   }
-  root.append(edgesG, nodesG);
-  panZoom(root, vb);
-  return root;
-}
 
-// Roda do mouse aproxima no ponteiro; arrastar o fundo move.
-function panZoom(root, vb) {
-  const apply = () => root.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
-  root.addEventListener(
-    "wheel",
-    (e) => {
-      e.preventDefault();
-      const rect = root.getBoundingClientRect();
-      const fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
-      const k = e.deltaY > 0 ? 1.15 : 1 / 1.15;
-      const nw = Math.min(Math.max(vb.w * k, 120), 12000), nh = (nw / vb.w) * vb.h;
-      vb.x += (vb.w - nw) * fx;
-      vb.y += (vb.h - nh) * fy;
-      vb.w = nw;
-      vb.h = nh;
-      apply();
-    },
-    { passive: false },
+  return svg(
+    "svg",
+    { class: "bosque", viewBox: `0 0 ${LARGURA} ${Math.ceil(b.alto)}`, role: "group", "aria-label": "Mapa de notas" },
+    celulas,
+    madeira,
+    fios,
+    seiva,
+    [...b.nos.values()].map((n) => desenharNo(n, b, n === eleito, perto(n), infoDe(n), tomDe(n))),
   );
-  let drag = null;
-  root.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    drag = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y, moved: false };
-    root.dataset.dragged = "0";
-  });
-  root.addEventListener("pointermove", (e) => {
-    if (!drag) return;
-    const rect = root.getBoundingClientRect();
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    if (!drag.moved) root.setPointerCapture(e.pointerId);
-    drag.moved = true;
-    root.dataset.dragged = "1";
-    vb.x = drag.vx - (dx * vb.w) / rect.width;
-    vb.y = drag.vy - (dy * vb.h) / rect.height;
-    apply();
-  });
-  const end = () => {
-    drag = null;
-    setTimeout(() => (root.dataset.dragged = "0"), 0);
-  };
-  root.addEventListener("pointerup", end);
-  root.addEventListener("pointercancel", end);
 }
 
-// Alternativa em texto (teclado, leitor de tela, celular).
-function graphList(g) {
-  const groups = {};
-  for (const n of g.nodes) (groups[n.kind] ||= []).push(n);
-  return h(
-    "details",
-    { class: "graph-list" },
-    h("summary", {}, "Lista das " + plural(g.nodes.length, "nota", "notas")),
-    Object.keys(KIND_LABEL)
-      .filter((k) => groups[k])
-      .map((k) =>
+function placa(x, y, w, a, texto, classe, cls) {
+  return svg(
+    "g",
+    { class: "placa " + cls },
+    svg("rect", { class: classe, x: x - w / 2, y: y - a / 2, width: w, height: a }),
+    svg("text", { x, y: y + a * 0.17, "text-anchor": "middle" }, texto),
+  );
+}
+
+function desenharNo(n, b, atual, perto, info, tom) {
+  const t = b.todas.find((x) => x.raiz === n);
+  const art = [];
+  let rotulo;
+  if (t) {
+    const texto = curto(n.label, 26), w = Math.min(LARGURA, texto.length * t.corpo * 0.64 + 28);
+    rotulo = placa(n.x, n.y, w, 60, texto, atual ? "cor dia-3" : "terra", "frente" + (atual ? " atual" : ""));
+    rotulo.lastChild.style.fontSize = t.corpo.toFixed(1) + "px";
+    rotulo.lastChild.setAttribute("y", n.y + t.corpo * 0.34);
+  } else if (n.kind === "worktree") {
+    const s = info?.s, fim = s?.grupo === "fim";
+    const base = n.muda ? n.y - 24 : n.y + 4;
+    if (fim) {
+      const tc = UI.toco();
+      for (const [k, v] of Object.entries({ x: n.x - 60, y: base - 84, width: 120, height: 86 })) tc.setAttribute(k, v);
+      art.push(tc);
+    } else if (tom === "voce") art.push(n.muda ? UI.posto("seca", n.x, base, 106) : UI.posto("seca", n.x, base, 84, { corte: 376 }));
+    else if (tom === "anda") art.push(n.muda ? UI.posto("rala", n.x, base, 108) : UI.posto("rala", n.x, base + 14, 116, { corte: 560 }));
+    else art.push(UI.posto(especie(info?.wt.repo), n.x, base, n.muda ? 106 : 122));
+    if (s?.agente && !fim) {
+      const voa = trabalha(s.agente), nome = UI.bichoDe(s.agente.agent);
+      const bx = n.x + (n.muda ? 74 : voa ? 78 : 34), by = base - (n.muda ? 40 : voa ? 62 : 74);
+      art.push(
+        voa
+          ? svg("g", { class: "voando " + nome }, nome === "corvo" ? [svg("g", { class: "arte" }, UI.posto("sobe", bx, by, 58)), svg("g", { class: "arte" }, UI.posto("desce", bx, by, 58))] : UI.posto(nome, bx, by, 54))
+          : UI.posto(nome, bx, by, 58),
+      );
+    }
+    rotulo = placa(n.x, n.y, largNome(n), 34, n.rotulo, atual ? "" : fim ? "terra" : "cor " + tom + "-1", "worktree" + (atual ? " atual" : "") + (fim ? " acabou" : ""));
+  } else {
+    const y = n.muda ? n.y - 40 : n.y + 26;
+    if (n.kind === "savepoint") art.push(UI.posto("folha", n.x, y, 50, { gira: ((MADEIRA.semente(n.id) % 40) - 20) }));
+    else if (n.kind === "diario") art.push(UI.posto("bolota", n.x, y - 4, 44));
+    else art.push(svg("circle", { class: "brotinho", cx: n.x, cy: y - 34, r: 9 }));
+    const nome = b.nomes || atual || perto || n.muda;
+    rotulo = placa(n.x, n.muda ? n.y : n.y + 42, largNota(n), 26, n.rotulo, atual ? "" : "claro", "nota" + (atual ? " atual" : "") + (nome ? "" : " calada"));
+  }
+  const abrir = () => (atual ? openDoc(n.id) : selecionarNo(n.id));
+  const no = svg(
+    "g",
+    {
+      class: "no",
+      tabindex: 0,
+      role: "button",
+      "aria-pressed": String(atual),
+      "aria-label": KIND_LABEL[n.kind] + " " + (n.title || n.label) + (atual ? ", abrir a nota" : ""),
+    },
+    svg("title", {}, (n.title || n.label) + (atual ? "\nClique para ler" : "")),
+    // Área de clique: a silhueta tem vãos entre os galhos.
+    t ? null : svg("rect", { class: "alvo", ...(n.kind === "worktree" ? { x: n.x - 56, y: n.y - 134, width: 150, height: 134 } : { x: n.x - 28, y: n.y - (n.muda ? 90 : 26), width: 56, height: 58 }) }),
+    art,
+    rotulo,
+  );
+  no.dataset.k = "no-" + n.id;
+  no.addEventListener("click", abrir);
+  no.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    abrir();
+  });
+  return no;
+}
+
+const selecionarNo = (id) => setGraphParams({ no: id });
+
+// ---------- tela ----------
+
+const PONTA = { savepoint: "folha", diario: "bolota", kanban: "figueira", doc: "folhas" };
+
+function pintarMapa(box, opt) {
+  const { grafo: g, bosque: b } = mapa;
+  // As cores vêm das worktrees de agora: ligadas às notas pelo caminho gerado.
+  const info = new Map();
+  const juntar = (wt, f, removida) => {
+    const id = semMd(notePath(wt.connection?.note));
+    if (id && !info.has(id)) info.set(id, { wt, f, s: situacao(wt, removida) });
+  };
+  for (const { wt, f } of itensAtivos()) juntar(wt, f, false);
+  for (const wt of state.archived || []) juntar(wt, { name: wt.feature, workspaces: [] }, true);
+  const infoDe = (n) => info.get(semMd(n.id));
+
+  const eleito = b.nos.get(opt.sel) || [...b.nos.values()].find((n) => opt.sel && semMd(n.id) === semMd(opt.sel));
+  const tecla = document.activeElement?.dataset?.k;
+  const rolagem = box.querySelector(".mapa-folha");
+  const antes = rolagem ? [rolagem.scrollLeft, rolagem.scrollTop] : null;
+  const folha = h("div", { class: "mapa-folha" }, desenharBosque(b, eleito?.id, infoDe));
+  const zoom = (z) => {
+    const [x, y] = [(folha.scrollLeft + folha.clientWidth / 2) / folha.scrollWidth, (folha.scrollTop + folha.clientHeight / 2) / folha.scrollHeight];
+    mapa.zoom = Math.min(3, Math.max(1, z));
+    folha.style.setProperty("--zoom", mapa.zoom);
+    folha.classList.toggle("perto", mapa.zoom > 1);
+    // O centro da vista continua no centro.
+    if (folha.isConnected) folha.scrollTo(x * folha.scrollWidth - folha.clientWidth / 2, y * folha.scrollHeight - folha.clientHeight / 2);
+  };
+  zoom(mapa.zoom);
+  const caixa = (nome, on, texto) =>
+    UI.opcao(h("input", { type: "checkbox", "data-k": "map-" + nome, checked: on, onchange: (e) => setGraphParams({ [nome]: e.target.checked ? "1" : "0" }) }), texto);
+
+  box.replaceChildren(
+    h(
+      "div",
+      { class: "tela mapa" },
+      h(
+        "section",
+        { class: "mapa-lado", "aria-label": "Mapa de notas" },
+        folha,
         h(
           "div",
-          {},
-          h("h4", {}, KIND_LABEL[k] + " (" + groups[k].length + ")"),
+          { class: "mapa-barra", "data-tom": "preto" },
+          UI.escolha("Profundidade", [[1, "1"], [2, "2"]], opt.depth, (d) => setGraphParams({ depth: d === 2 ? "2" : "" })),
+          caixa("mentions", opt.mentions, "Menções"),
+          caixa("diario", opt.diario, "Diários"),
+          UI.botao("Afastar", () => zoom(mapa.zoom / 1.4), { icone: "menos" }),
+          UI.botao("Aproximar", () => zoom(mapa.zoom * 1.4), { icone: "mais" }),
+          UI.botao("Reler o Vault", () => lerGrafo(box, JSON.parse(mapa.chave)[0], opt, mapa.chave, true), { tipo: "quieto" }),
           h(
-            "ul",
-            {},
-            groups[k].map((n) =>
-              h(
-                "li",
-                {},
-                readerLink(n.id + "|" + (n.title || n.label), false),
-                " ",
-                h("button", { class: "graph-center-btn", title: "Centralizar no mapa", onclick: () => setGraphParams({ center: n.id }, true) }, "◎"),
-              ),
-            ),
+            "span",
+            { class: "mapa-conta" },
+            plural(g.nodes.length, "nota", "notas") + ", " + plural(g.edges.length, "ligação", "ligações") + (g.truncated ? ", cortado para caber" : ""),
           ),
         ),
       ),
+      h("div", { class: "fila" }, painelDoMapa(eleito, b, infoDe, opt)),
+    ),
   );
+  // Tela estreita: abre no nó escolhido, ou no tronco, e não na borda.
+  if (antes) folha.scrollTo(...antes);
+  else folha.scrollLeft = ((eleito ? eleito.ax : LARGURA / 2) / LARGURA) * folha.scrollWidth - folha.clientWidth / 2;
+  if (tecla) box.querySelector('[data-k="' + CSS.escape(tecla) + '"]')?.focus({ preventScroll: true });
+}
+
+function painelDoMapa(n, b, infoDe, opt) {
+  const todos = [...b.nos.values()];
+  const linhaDe = (x) => {
+    const i = x.kind === "worktree" ? infoDe(x) : null;
+    return UI.linha({
+      nome: x.kind === "savepoint" || x.kind === "diario" ? x.title || x.label : x.label,
+      ponta: i ? (i.s.grupo === "fim" ? "toco" : especie(i.wt.repo)) : PONTA[x.kind],
+      texto: i ? fraseDe(i.s) : KIND_LABEL[x.kind],
+      vivo: !!i?.s.since,
+      chave: "lista-" + x.id,
+      onclick: () => selecionarNo(x.id),
+    });
+  };
+  const tudo = opt.center ? UI.botao("Ver o bosque todo", () => setGraphParams({ center: "", no: "" }, true)) : null;
+  if (!n) {
+    const wts = todos.filter((x) => x.kind === "worktree"), outras = todos.filter((x) => x.kind !== "worktree");
+    return [
+      UI.palco({
+        id: "mapa-foco",
+        tom: "dia",
+        rotulo: "Todas as notas",
+        titulo: UI.cartaz("Todas as notas"),
+        arvore: UI.desenho("figueira"),
+        corpo: [h("p", { class: "frase" }, plural(b.todas.length, "árvore", "árvores") + " e " + plural(wts.length, "worktree", "worktrees")), h("p", {}, "Escolha uma copa, folha ou frente."), tudo],
+      }),
+      wts.length ? UI.grupo({ tom: "dia", titulo: "Worktrees no mapa", itens: wts.map(linhaDe) }) : null,
+      outras.length ? h("div", { class: "grupo", "data-tom": "dia" }, UI.dobra(plural(outras.length, "outra nota", "outras notas"), UI.galhos(outras.map(linhaDe)))) : null,
+    ];
+  }
+  const i = n.kind === "worktree" ? infoDe(n) : null;
+  const ativa = i && i.s.grupo !== "fim";
+  const viz = [...n.viz].map((id) => b.nos.get(id));
+  return [
+    UI.palco({
+      id: "mapa-foco",
+      tom: ativa ? i.s.grupo : "dia",
+      rotulo: n.label,
+      titulo: UI.cartaz(n.label),
+      arvore: i ? arvoreDe(i) : UI.desenho(PONTA[n.kind]),
+      corpo: [
+        h("p", { class: i?.s.since ? "frase vivo" : "frase" }, i ? fraseDe(i.s) : n.title && n.title !== n.label ? n.title : KIND_LABEL[n.kind]),
+        h("p", {}, KIND_LABEL[n.kind] + (viz.length ? ", ligada a " + plural(viz.length, "nota", "notas") : ", sem ligações ainda")),
+        UI.acoes(
+          ativa
+            ? UI.botao(
+                "Abrir worktree",
+                () => {
+                  view = "cards";
+                  focar(chaveDe(i.wt));
+                },
+                { tipo: "primary" },
+              )
+            : null,
+          UI.botao("Ler nota", () => openDoc(n.id), { tipo: ativa ? "" : "primary" }),
+          semMd(opt.center) === semMd(n.id) ? null : UI.botao("Só as ligações dela", () => setGraphParams({ center: n.id, no: n.id }, true)),
+          tudo || UI.botao("Soltar seleção", () => setGraphParams({ no: "" })),
+        ),
+      ],
+    }),
+    viz.length ? UI.grupo({ tom: "dia", titulo: "Ligadas a ela", itens: viz.map(linhaDe) }) : null,
+  ];
 }

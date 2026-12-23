@@ -6,6 +6,25 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em 
 
 ## [Não lançado]
 
+### Alterado
+- Layout novo em todas as telas. As worktrees são quadros separados por estado (pedem você,
+  em andamento, em dia); clicar abre uma e deixa as outras numa fila ao lado. Diagnóstico
+  virou tela própria e Atividade, uma barra fixa embaixo.
+- Mapa redesenhado como bosque: frente é árvore, worktree é copa, savepoint é folha.
+- Árvores e bichos mostram o estado, sempre junto do texto. Origem em `docs/arte.md`.
+- Cinco paletas novas (Bebop, Queimada, Madrugada, Mata e Cerrado) no lugar dos quatro
+  modelos visuais.
+- Worktree em dia sem atividade há mais de 14 dias aparece como parada (campo `touchedAt` em
+  `/api/state`).
+- Confirmações usam uma janela do próprio painel no lugar da caixa do navegador.
+- Peças da interface reunidas em `web/ui.js` e `web/ui.css`, com referência em
+  `/componentes.html`.
+- "Terminal" abre direto mesmo com agente vivo na worktree; a confirmação continua ao abrir
+  outro agente.
+- A prévia (`-demo` e online) mostra agentes de exemplo.
+
+### Corrigido
+- Na prévia online, clicar numa nota abre o leitor em vez do link `obsidian://`.
 ### Corrigido
 - O hook dos agentes respeita o `stateDir` do `config.json` ao lado do executável, ou do
   indicado em `hook --config`. Antes gravava sempre na pasta padrão e o painel não via os

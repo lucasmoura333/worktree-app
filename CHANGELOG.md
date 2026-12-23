@@ -25,6 +25,12 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em 
 
 ### Corrigido
 - Na prévia online, clicar numa nota abre o leitor em vez do link `obsidian://`.
+### Corrigido
+- O hook dos agentes respeita o `stateDir` do `config.json` ao lado do executável, ou do
+  indicado em `hook --config`. Antes gravava sempre na pasta padrão e o painel não via os
+  estados. `WT_STATE_DIR` continua valendo primeiro no hook.
+- "Abrir pasta" funciona no Linux nativo, com `xdg-open`; antes todo Linux era tratado como
+  WSL e o botão respondia erro 500 (#41).
 
 ## [0.4.0] - 2026-12-12
 

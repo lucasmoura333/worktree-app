@@ -78,8 +78,7 @@ Pontos onde a separação de responsabilidades não segura. Cada um vira issue p
 3. **Onde mora `StateDir`.** `stateRoot` e `snapshotsRoot` estão em `snapshot.go`, mas
    `server.go` (trava), `oplog.go` e `diag.go` também dependem deles. A localização do
    estado é da configuração.
-4. **Sistema operacional por `runtime.GOOS`.** `server.go` usa `GOOS == "linux"` como
-   sinal de "estou no WSL" ao abrir o Explorer; no Linux nativo isso dá erro 500
-   (ver `docs/portabilidade.md`). Detectar WSL de verdade, ou isolar em `run_*.go`.
+4. **Sistema operacional por `runtime.GOOS`.** Resolvida na #41: `open_folder.go` detecta o
+   WSL de verdade (`isWSL`) e escolhe como abrir a pasta (ver `docs/portabilidade.md`).
 5. **`server.go` acumula papéis**: rotas, `guard`, trava, fluxo NDJSON e orquestração da
    operação. Separar o orquestrador das rotas facilitaria testar a ordem das etapas.

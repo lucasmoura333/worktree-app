@@ -223,4 +223,6 @@ See [`config.example.json`](config.example.json) and the Portuguese
 ## Credits and license
 
 Created by Vinicius; adapted for WSL, Obsidian and the note reader by Lucas Moura.
-[MIT](LICENSE) license.
+[MIT with Commons Clause](LICENSE): you may use, modify and redistribute it,
+including inside a company, but not sell it or a service whose value comes from
+it. Previously published versions remain under MIT.

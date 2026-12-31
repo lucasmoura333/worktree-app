@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-d8ef5b?labelColor=20211f" alt="Licença MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT%20%2B%20Commons%20Clause-d8ef5b?labelColor=20211f" alt="Licença MIT com Commons Clause"></a>
   <img src="https://img.shields.io/badge/Go-1.25%2B-2548dc?labelColor=20211f" alt="Go 1.25+">
   <img src="https://img.shields.io/badge/s%C3%B3-127.0.0.1-ff5a2c?labelColor=20211f" alt="Só 127.0.0.1">
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20WSL-ok-efebe1?labelColor=20211f" alt="Windows, Linux e WSL">
@@ -346,4 +346,6 @@ SVG é servido com CSP sem script.
 ## Créditos e licença
 
 Criado por Vinicius; adaptado para WSL, Obsidian e leitor de notas por Lucas Moura.
-Licença [MIT](LICENSE).
+Licença [MIT com Commons Clause](LICENSE): pode usar, modificar e redistribuir,
+inclusive dentro de uma empresa, mas não vender o software nem um serviço cujo
+valor venha dele. Versões publicadas antes continuam sob MIT.

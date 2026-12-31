@@ -6,6 +6,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/). Detalhes completos em 
 
 ## [Não lançado]
 
+### Alterado
+- Licença passa de MIT para MIT com Commons Clause (não permite vender o software).
+
 ## [0.5.0] - 2026-12-23
 
 Layout novo em todas as telas, "Abrir pasta" no Linux nativo e binários prontos para baixar

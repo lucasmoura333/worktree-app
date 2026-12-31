@@ -79,6 +79,8 @@ func exportStatic(dir, vaultDir string) error {
 			return err
 		}
 		if p == "index.html" {
+			b = []byte(strings.Replace(string(b), `><span id="updated">`,
+				`><a class="autor" href="https://github.com/lucasmoura333/worktree-app#readme" style="color:inherit;white-space:nowrap">por Vinicius e Lucas Moura</a><span id="updated">`, 1))
 			b = []byte(strings.Replace(string(b), `<script src="md.js"></script>`,
 				`<script src="static-demo.js"></script>`+"\n    "+`<script src="md.js"></script>`, 1))
 		}

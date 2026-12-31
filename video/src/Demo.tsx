@@ -186,7 +186,7 @@ const Outro: React.FC = () => {
   const linhas = [
     ["Claude Code, Codex, opencode e agy no mesmo painel", TOM.voce[1]],
     ["Só em 127.0.0.1: nada de push, só git fetch", TOM.anda[1]],
-    ["MIT, em github.com/lucasmoura333/worktree-app", TOM.dia[1]],
+    ["MIT + Commons Clause, em github.com/lucasmoura333/worktree-app", TOM.dia[1]],
   ] as const;
   const letra: React.CSSProperties = { font: `400 104px/1 ${CARTAZ}`, letterSpacing: "-0.03em", padding: "30px 0 0 44px", whiteSpace: "nowrap" };
   return (
